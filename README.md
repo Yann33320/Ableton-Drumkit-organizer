@@ -11,4 +11,4 @@ les faire écouter, puis aider à la ranger sans casser les projets Ableton.
   `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release`.
   JUCE 9.0.6 est téléchargé automatiquement.
 
-Construit avec [JUCE](https://juce.com) (licence AGPLv3).
+Logiciel libre sous licence [AGPLv3](LICENSE). Construit avec [JUCE](https://juce.com).

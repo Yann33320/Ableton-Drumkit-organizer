@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "UpdateChecker.h"
 
 class PluginProcessor;
 
@@ -15,6 +16,8 @@ public:
     void resized() override;
 
 private:
+    void showUpdateStatus (const UpdateChecker::Status&);
+
     // Un onglet vide, en attendant les fonctionnalités des étapes suivantes.
     class Placeholder final : public juce::Component
     {
@@ -32,6 +35,11 @@ private:
     Placeholder settingsTab   { juce::String::fromUTF8 ("Réglages : arrivent à l'étape 2") };
 
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+
+    UpdateChecker updateChecker;
+    juce::Label updateStatus;
+    juce::TextButton updateButton;
+    juce::File downloadedUpdate;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

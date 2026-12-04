@@ -51,3 +51,12 @@ la fenêtre est vide ou mal affichée, ou le son est coupé. Une capture d'écra
 Le zip contient aussi une application (`Drumkit Organizer.exe` sur Windows,
 `Drumkit Organizer.app` sur Mac) qui ouvre la même fenêtre sans Ableton.
 Sur Mac, même commande `xattr -dr com.apple.quarantine` sur l'app si macOS la bloque.
+
+## Mettre à jour
+
+1. Dans la fenêtre du plugin, cliquer sur **Vérifier les mises à jour** (en haut à droite).
+2. Si une nouvelle version existe, le bouton devient **Télécharger vX.Y.Z** : cliquer dessus.
+   Le zip arrive dans le dossier **Téléchargements**, qui s'ouvre automatiquement.
+3. **Fermer Ableton**, dézipper, puis refaire l'installation (étape 2 ou 3 ci-dessus) en remplaçant
+   les anciens fichiers. Sur Mac, refaire aussi les deux commandes `xattr`.
+4. Rouvrir Ableton : le numéro de version en haut de la fenêtre doit avoir changé.

@@ -5,9 +5,12 @@ le but est de vérifier qu'il s'installe et apparaît dans Ableton Live.
 
 ## 1. Télécharger
 
-1. Sur GitHub, ouvrir l'onglet **Actions** du dépôt, puis la dernière compilation réussie (coche verte).
-2. En bas de la page, section **Artifacts** : télécharger `DrumkitOrganizer-Windows` ou `DrumkitOrganizer-Mac`.
-3. Le fichier téléchargé est un zip qui contient un autre zip : dézipper les deux.
+Page des versions : https://github.com/Yann33320/Ableton-Drumkit-organizer/releases
+Télécharger `DrumkitOrganizer-Windows.zip` ou `DrumkitOrganizer-Mac.zip` de la dernière version
+(aucun compte GitHub nécessaire), puis le dézipper.
+
+Versions de développement (compte GitHub nécessaire) : onglet **Actions** du dépôt,
+dernière compilation réussie, section **Artifacts**. Ce zip contient un autre zip : dézipper les deux.
 
 ## 2. Installer sur Windows
 

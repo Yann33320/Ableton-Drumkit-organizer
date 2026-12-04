@@ -4,6 +4,7 @@ name: Build
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +15,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-14
+            os: macos-latest
           - name: Windows
             os: windows-latest
     name: ${{ matrix.name }}

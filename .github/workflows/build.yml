@@ -5,8 +5,9 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
@@ -84,10 +85,10 @@ jobs:
           path: DrumkitOrganizer-*.zip
           retention-days: 30
 
-  # Quand une version est marquée (tag vX.Y.Z), publie les zips dans les Releases GitHub :
+  # Quand une Release vX.Y.Z est publiée sur GitHub, y ajoute les zips Mac et Windows :
   # téléchargement public, sans compte, et lu par le bouton « Vérifier les mises à jour ».
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -104,4 +105,3 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: DrumkitOrganizer-*.zip
-          generate_release_notes: true

@@ -1,0 +1,84 @@
+# Compile le plugin sur Mac et Windows à chaque modification,
+# vérifie qu'il se charge correctement, puis fournit un zip à télécharger.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    env:
+      ARTEFACTS: build/DrumkitOrganizer_artefacts/Release
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurer
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compiler
+        run: cmake --build build --config Release --parallel 4
+
+      # pluginval : outil de référence qui charge le plugin comme un logiciel audio
+      # et vérifie qu'il ne plante pas (ouverture, fermeture, traitement du son, fenêtre).
+      - name: Vérifier le VST3 (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 300000 "$ARTEFACTS/VST3/Drumkit Organizer.vst3"
+
+      - name: Vérifier l'AU (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$ARTEFACTS/AU/Drumkit Organizer.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx Dkor Ypgn
+
+      - name: Vérifier le VST3 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pv
+          .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 300000 "$env:ARTEFACTS/VST3/Drumkit Organizer.vst3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Préparer le zip (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p package
+          cp -R "$ARTEFACTS/VST3/Drumkit Organizer.vst3" "$ARTEFACTS/AU/Drumkit Organizer.component" "$ARTEFACTS/Standalone/Drumkit Organizer.app" package/
+          codesign --force --deep --sign - package/*
+          cp docs/INSTALLATION.md package/
+          ditto -c -k --keepParent package DrumkitOrganizer-Mac.zip
+
+      - name: Préparer le zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item -Recurse "$env:ARTEFACTS/VST3/Drumkit Organizer.vst3" package/
+          Copy-Item "$env:ARTEFACTS/Standalone/Drumkit Organizer.exe" package/
+          Copy-Item docs/INSTALLATION.md package/
+          Compress-Archive -Path package/* -DestinationPath DrumkitOrganizer-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DrumkitOrganizer-${{ matrix.name }}
+          path: DrumkitOrganizer-*.zip
+          retention-days: 30

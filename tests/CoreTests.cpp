@@ -5,6 +5,7 @@
 #include "../src/core/LibraryBuilder.h"
 #include "../src/core/Classifier.h"
 #include "../src/core/SoundMap.h"
+#include "../src/SelfUpdate.h"
 
 using namespace dko;
 
@@ -629,8 +630,43 @@ public:
     }
 };
 
+// Le script d'installation de la mise à jour : chemins bien protégés, version affichée.
+struct UpdateScriptTests final : public juce::UnitTest
+{
+    UpdateScriptTests() : juce::UnitTest (juce::String::fromUTF8 ("Script de mise à jour"), "dko") {}
+
+    void runTest() override
+    {
+        beginTest (juce::String::fromUTF8 ("Windows : chemins entre apostrophes, apostrophe doublée"));
+        const juce::File zip (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("DrumkitOrganizer-v1.0.0-Windows.zip"));
+        const juce::StringArray targets { "C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3", "D:/Yann's plugins/Drumkit Organizer.vst3" };
+        const auto win = SelfUpdate::makeWindowsScript (zip, "1.0.0", targets);
+        expect (win.contains ("'C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3'"));
+        expect (win.contains ("'D:/Yann''s plugins/Drumkit Organizer.vst3'"));
+        expect (win.contains ("version 1.0.0"));
+        expect (win.contains ("Read-Host"));
+
+        beginTest (juce::String::fromUTF8 ("Mac : chemins entre apostrophes, apostrophe protégée"));
+        const juce::StringArray macTargets { "/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3", "/Users/o'neil/Drumkit Organizer.component" };
+        const auto mac = SelfUpdate::makeMacScript (zip, "1.0.0", macTargets);
+        expect (mac.startsWith ("#!/bin/bash"));
+        expect (mac.contains ("'/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3'"));
+        expect (mac.contains ("'/Users/o'\\''neil/Drumkit Organizer.component'"));
+        expect (! mac.contains ("\r"));
+
+        beginTest ("Cibles : jamais vides sur Mac et Windows, sans doublon");
+        const auto t = SelfUpdate::installTargets();
+       #if JUCE_WINDOWS || JUCE_MAC
+        expect (t.size() >= 1);
+       #endif
+        for (int i = 0; i < t.size(); ++i)
+            expectEquals (t.indexOf (t[i], true), i);
+    }
+};
+
 static NameTests nameTests;
 static MapTests mapTests;
+static UpdateScriptTests updateScriptTests;
 static SortTests sortTests;
 static DetectionTests detectionTests;
 

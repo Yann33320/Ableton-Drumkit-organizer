@@ -49,7 +49,8 @@ set(CORE_SOURCES
     src/core/Scanner.cpp
     src/core/Classifier.cpp
     src/core/LibraryBuilder.cpp
-    src/core/SoundMap.cpp)
+    src/core/SoundMap.cpp
+    src/SelfUpdate.cpp)
 
 set(CORE_DEFINITIONS
     JUCE_USE_MP3AUDIOFORMAT=1

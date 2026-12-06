@@ -34,6 +34,10 @@ jobs:
       - name: Compiler
         run: cmake --build build --config Release --parallel 4
 
+      # Tests du moteur : sons générés à la volée (copies, MP3/OGG, -6 dB, silence ajouté…).
+      - name: Tests automatiques
+        run: ctest --test-dir build -C Release --output-on-failure
+
       # pluginval : outil de référence qui charge le plugin comme un logiciel audio
       # et vérifie qu'il ne plante pas (ouverture, fermeture, traitement du son, fenêtre).
       - name: Vérifier le VST3 (Mac)
@@ -49,7 +53,7 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$ARTEFACTS/AU/Drumkit Organizer.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
-          auval -v aufx Dkor Ypgn
+          auval -v aumu Dkor Ypgn
 
       - name: Vérifier le VST3 (Windows)
         if: runner.os == 'Windows'

@@ -1,4 +1,5 @@
 #include "Scanner.h"
+#include <utility>
 
 namespace dko
 {
@@ -181,6 +182,13 @@ ChangeReport ScanEngine::checkChanges (const juce::StringArray& folders, const s
     const auto entries = listFiles (folders, report.missingFolders, shouldStop);
     std::set<juce::String> present;
 
+    const auto mark = [&] (const juce::String& path)
+    {
+        for (auto& f : folders)
+            if (juce::File (path).isAChildOf (juce::File (f)))
+                report.changedFolders.addIfNotAlreadyThere (f);
+    };
+
     for (auto& e : entries)
     {
         const auto path = e.file.getFullPathName();
@@ -188,14 +196,23 @@ ChangeReport ScanEngine::checkChanges (const juce::StringArray& folders, const s
 
         auto it = cache.find (path);
         if (it == cache.end())
+        {
             ++report.added;
+            mark (path);
+        }
         else if (it->second.fileSize != e.size || it->second.modTime != e.modTime)
+        {
             ++report.modified;
+            mark (path);
+        }
     }
 
     for (auto& [path, s] : cache)
         if (isInside (path, folders) && ! isInside (path, report.missingFolders) && present.count (path) == 0)
+        {
             ++report.removed;
+            mark (path);
+        }
 
     return report;
 }
@@ -296,7 +313,9 @@ void Scanner::runJob (Job job, const juce::StringArray& folders, float threshold
     {
         Library::saveCache (dataFolder, engine.getCache());
         deliver (&Scanner::onResults, std::shared_ptr<const ScanResults> (r));
-        deliver (&Scanner::onChanges, ChangeReport { 0, 0, 0, r->missingFolders });
+        ChangeReport none;
+        none.missingFolders = r->missingFolders;
+        deliver (&Scanner::onChanges, none);
     }
 
     progress.phase = 0;

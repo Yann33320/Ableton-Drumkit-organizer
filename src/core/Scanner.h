@@ -25,6 +25,7 @@ struct ChangeReport
 {
     int added = 0, modified = 0, removed = 0;
     juce::StringArray missingFolders;
+    juce::StringArray changedFolders;  // dossiers suivis qui contiennent au moins un changement
     bool any() const { return added + modified + removed > 0; }
 };
 

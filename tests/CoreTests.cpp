@@ -91,11 +91,11 @@ namespace
 class NameTests final : public juce::UnitTest
 {
 public:
-    NameTests() : juce::UnitTest ("Noms simplifiés", "dko") {}
+    NameTests() : juce::UnitTest (juce::String::fromUTF8 ("Noms simplifiés"), "dko") {}
 
     void runTest() override
     {
-        beginTest ("Suffixes de copie, casse, séparateurs");
+        beginTest (juce::String::fromUTF8 ("Suffixes de copie, casse, séparateurs"));
         expectEquals (DuplicateFinder::normaliseName ("Kick (1).WAV"), juce::String ("kick"));
         expectEquals (DuplicateFinder::normaliseName ("kick copy.wav"), juce::String ("kick"));
         expectEquals (DuplicateFinder::normaliseName ("KICK - Copie.wav"), juce::String ("kick"));
@@ -110,7 +110,7 @@ public:
 class DetectionTests final : public juce::UnitTest
 {
 public:
-    DetectionTests() : juce::UnitTest ("Détection des doublons", "dko") {}
+    DetectionTests() : juce::UnitTest (juce::String::fromUTF8 ("Détection des doublons"), "dko") {}
 
     void runTest() override
     {
@@ -126,7 +126,7 @@ public:
         const auto kick = makeKick (50.0f, 0.18f);
         const auto otherKick = makeKick (62.0f, 0.10f);
 
-        beginTest ("Préparation des sons de test");
+        beginTest (juce::String::fromUTF8 ("Préparation des sons de test"));
         expect (writeAudio (wav,  kits.getChildFile ("Pack A/Kick A.wav"), kick, rate, 24));
         expect (kits.getChildFile ("Pack B").createDirectory());
         expect (kits.getChildFile ("Pack A/Kick A.wav").copyFileTo (kits.getChildFile ("Pack B/kick a copy.wav")));
@@ -145,7 +145,7 @@ public:
 
         const auto before = hashFolder (kits);
 
-        beginTest ("Scan complet");
+        beginTest (juce::String::fromUTF8 ("Scan complet"));
         ScanEngine engine;
         auto r = engine.scan ({ kits.getFullPathName() }, 90.0f, {});
         expect (r != nullptr);
@@ -180,7 +180,7 @@ public:
                 logMessage ("  " + juce::String (Fingerprint::similarity (ref, s), 1) + " %  " + s.path.fromLastOccurrenceOf ("Kits", false, false));
         }
 
-        beginTest ("Doublons exacts : copie renommée et silence ajouté");
+        beginTest (juce::String::fromUTF8 ("Doublons exacts : copie renommée et silence ajouté"));
         const auto* exact = find (GroupType::exact, indexOf ("Pack A/Kick A.wav"));
         expect (exact != nullptr);
         if (exact != nullptr)
@@ -190,7 +190,7 @@ public:
             expect (find (GroupType::exact, indexOf ("Pack C/Boom.wav")) == exact);
         }
 
-        beginTest ("Quasi-doublons : FLAC 16 bits, OGG, −6 dB, 48 kHz");
+        beginTest (juce::String::fromUTF8 ("Quasi-doublons : FLAC 16 bits, OGG, −6 dB, 48 kHz"));
         const auto* keeperGroup = exact != nullptr ? find (GroupType::near, exact->members.front()) : nullptr;
         expect (keeperGroup != nullptr);
         if (keeperGroup != nullptr)
@@ -207,21 +207,21 @@ public:
             expectEquals (keeper.bitDepth, 24);
         }
 
-        beginTest ("Sons différents non signalés");
+        beginTest (juce::String::fromUTF8 ("Sons différents non signalés"));
         expect (find (GroupType::near, indexOf ("Pack E/Other kick.wav")) == nullptr);
         expect (find (GroupType::near, indexOf ("Pack F/Kick A.wav")) == nullptr);
         expect (find (GroupType::exact, indexOf ("Pack F/broken.wav")) == nullptr);
 
-        beginTest ("Même nom, sons différents");
+        beginTest (juce::String::fromUTF8 ("Même nom, sons différents"));
         const auto* sameName = find (GroupType::sameName, indexOf ("Pack F/Kick A.wav"));
         expect (sameName != nullptr);
         if (sameName != nullptr)
             expectEquals ((int) sameName->members.size(), 2);   // le kick (un seul exemplaire) et la caisse claire
 
-        beginTest ("Le dossier d'origine n'est jamais modifié");
+        beginTest (juce::String::fromUTF8 ("Le dossier d'origine n'est jamais modifié"));
         expectEquals (hashFolder (kits), before);
 
-        beginTest ("Cache : enregistrement et relecture identiques");
+        beginTest (juce::String::fromUTF8 ("Cache : enregistrement et relecture identiques"));
         expect (Library::saveCache (data, engine.getCache()));
         const auto reloaded = Library::loadCache (data);
         expectEquals ((int) reloaded.size(), 10);
@@ -237,7 +237,7 @@ public:
             }
         }
 
-        beginTest ("Actualiser : seuls les changements sont relus");
+        beginTest (juce::String::fromUTF8 ("Actualiser : seuls les changements sont relus"));
         expect (! engine.checkChanges ({ kits.getFullPathName() }, {}).any());
         expect (writeAudio (wav, kits.getChildFile ("Pack E/Other kick.wav"), makeKick (70.0f, 0.12f), rate, 16));
         expect (kits.getChildFile ("Pack F/broken.wav").deleteFile());
@@ -258,11 +258,11 @@ public:
             expectEquals ((int) refreshed->sounds.size(), 10);
         }
 
-        beginTest ("Dossier introuvable : signalé, cache conservé");
+        beginTest (juce::String::fromUTF8 ("Dossier introuvable : signalé, cache conservé"));
         auto missing = engine.scan ({ kits.getFullPathName(), root.getChildFile ("Disque débranché").getFullPathName() }, 90.0f, {});
         expect (missing != nullptr && missing->missingFolders.size() == 1);
 
-        beginTest ("Réglages : enregistrement et relecture");
+        beginTest (juce::String::fromUTF8 ("Réglages : enregistrement et relecture"));
         Settings s;
         s.folders.add (kits.getFullPathName());
         s.threshold = 85.0f;

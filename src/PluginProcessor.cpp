@@ -1,29 +1,34 @@
 #include "PluginProcessor.h"
+#include "AppState.h"
 #include "MainView.h"
 
 PluginProcessor::PluginProcessor()
-    : AudioProcessor (BusesProperties()
-                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
 }
+
+PluginProcessor::~PluginProcessor() = default;
 
 bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-
-    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
-        return false;
-
-    return out == layouts.getMainInputChannelSet();
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    // Le son de la piste traverse le plugin tel quel.
-    // On vide seulement les sorties supplémentaires éventuelles.
-    for (auto ch = getTotalNumInputChannels(); ch < getTotalNumOutputChannels(); ++ch)
-        buffer.clear (ch, 0, buffer.getNumSamples());
+    juce::ScopedNoDenormals noDenormals;
+    midi.clear();
+    buffer.clear();
+    preview.render (buffer, 0, buffer.getNumSamples());
+}
+
+AppState& PluginProcessor::getAppState()
+{
+    if (appState == nullptr)
+        appState = std::make_unique<AppState> (preview);
+
+    return *appState;
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor()

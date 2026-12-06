@@ -1,5 +1,6 @@
 #include "DuplicateFinder.h"
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <numeric>
 
@@ -124,7 +125,9 @@ bool isBetterKeeper (const SoundInfo& a, const SoundInfo& b)
     if (a.bitDepth != b.bitDepth)   return a.bitDepth > b.bitDepth;
     if (std::abs (a.sampleRate - b.sampleRate) > 1.0)
                                     return a.sampleRate > b.sampleRate;
-    return a.modTime < b.modTime;
+    if (a.modTime != b.modTime)     return a.modTime < b.modTime;
+    // À égalité : le nom le plus court, souvent l'original (« Kick.wav » plutôt que « Kick (1).wav »).
+    return a.getFile().getFileName().length() < b.getFile().getFileName().length();
 }
 
 std::vector<DuplicateGroup> findGroups (const std::vector<SoundInfo>& sounds, float threshold, const std::function<bool()>& shouldStop)
@@ -232,7 +235,7 @@ std::vector<DuplicateGroup> findGroups (const std::vector<SoundInfo>& sounds, fl
             if (std::find (seenSounds.begin(), seenSounds.end(), sound) == seenSounds.end())
             {
                 seenSounds.push_back (sound);
-                distinct.push_back (rep);
+                distinct.push_back (m);   // le fichier qui porte ce nom, pas son représentant
             }
         }
 

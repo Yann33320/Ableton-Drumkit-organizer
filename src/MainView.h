@@ -1,45 +1,68 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "UpdateChecker.h"
+#include "ui/Theme.h"
+#include "ui/LibraryPage.h"
+#include "ui/DuplicatesPage.h"
+#include "ui/SettingsPage.h"
 
 class PluginProcessor;
 
-// La fenêtre du plugin. Elle n'effectue aucun calcul : elle affiche et transmet
-// les choix de l'utilisateur aux autres modules (voir le document technique).
-class MainView final : public juce::AudioProcessorEditor
+// La fenêtre du plugin : barre latérale (logo + pages), en-tête avec Actualiser,
+// bannière ambre quand les dossiers ont changé, et la page active.
+// Elle n'effectue aucun calcul : elle affiche et transmet les choix (voir le document technique).
+class MainView final : public juce::AudioProcessorEditor,
+                       private juce::ChangeListener,
+                       private juce::Timer
 {
 public:
     explicit MainView (PluginProcessor&);
+    ~MainView() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    void showUpdateStatus (const UpdateChecker::Status&);
+    enum Page { library, duplicates, sorting, journal, settings, numPages };
 
-    // Un onglet vide, en attendant les fonctionnalités des étapes suivantes.
-    class Placeholder final : public juce::Component
+    struct NavButton final : public juce::Button
     {
-    public:
-        explicit Placeholder (juce::String textToShow) : text (std::move (textToShow)) {}
-        void paint (juce::Graphics&) override;
+        NavButton (MainView&, Page, juce::String label);
+        void paintButton (juce::Graphics&, bool over, bool down) override;
 
-    private:
-        juce::String text;
+        MainView& owner;
+        Page page;
     };
 
-    Placeholder duplicatesTab { juce::String::fromUTF8 ("Doublons : arrive à l'étape 2") };
-    Placeholder sortTab       { juce::String::fromUTF8 ("Tri : arrive à l'étape 4") };
-    Placeholder journalTab    { juce::String::fromUTF8 ("Journal : arrive à l'étape 3") };
-    Placeholder settingsTab   { juce::String::fromUTF8 ("Réglages : arrivent à l'étape 2") };
+    // Page pas encore développée : un pad vide et ce qui arrive.
+    struct ComingSoon final : public juce::Component
+    {
+        ComingSoon (juce::String t, juce::String x) : title (std::move (t)), text (std::move (x)) {}
+        void paint (juce::Graphics&) override;
+        juce::String title, text;
+    };
 
-    juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    void showPage (Page);
+    juce::String pageTitle (Page) const;
 
-    UpdateChecker updateChecker;
-    juce::Label updateStatus;
-    juce::TextButton updateButton;
-    juce::File downloadedUpdate;
+    theme::LookAndFeel lookAndFeel;
+    AppState& state;
+    Page current = library;
+
+    juce::OwnedArray<NavButton> nav;
+    juce::TextButton refreshButton { "Actualiser" };
+    juce::TextButton bannerButton { "Actualiser" };
+
+    LibraryPage libraryPage;
+    DuplicatesPage duplicatesPage;
+    ComingSoon sortPage, journalPage;
+    SettingsPage settingsPage;
+    juce::TooltipWindow tooltips { this, 600 };
+
+    juce::Rectangle<int> sidebar, header, banner, content;
+    float shownProgress = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

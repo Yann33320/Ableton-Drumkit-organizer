@@ -4,6 +4,7 @@
 
 #include "../src/core/LibraryBuilder.h"
 #include "../src/core/Classifier.h"
+#include "../src/core/SoundMap.h"
 #include "../src/SelfUpdate.h"
 
 using namespace dko;
@@ -269,13 +270,13 @@ public:
             auto entry = LibraryBuilder::run (*r, p, out);
             expectEquals (entry.files.size(), 3);
             // Conseillé pour le kick : le WAV 24 bits en 48 kHz (meilleure qualité), copié à l'identique.
-            expect (out.getChildFile ("Kick/Kick 48k.wav").existsAsFile());
-            expect (out.getChildFile ("Kick/Kick A.wav").existsAsFile());   // la caisse claire nommée « Kick A »
-            expect (! out.getChildFile ("Kick/Kick 48k.wav.dko-tmp").exists());
+            expect (out.getChildFile ("Kick/Pack E/Kick 48k.wav").existsAsFile());
+            expect (out.getChildFile ("Kick/Pack F/Kick A.wav").existsAsFile());   // la caisse claire nommée « Kick A »
+            expect (! out.getChildFile ("Kick/Pack E/Kick 48k.wav.dko-tmp").exists());
 
             juce::MemoryBlock original, copy;
             kits.getChildFile ("Pack E/Kick 48k.wav").loadFileAsData (original);
-            out.getChildFile ("Kick/Kick 48k.wav").loadFileAsData (copy);
+            out.getChildFile ("Kick/Pack E/Kick 48k.wav").loadFileAsData (copy);
             expect (original == copy);
 
             beginTest (juce::String::fromUTF8 ("Bibliothèque propre : recréer n'ajoute que les sons manquants"));
@@ -300,7 +301,7 @@ public:
             expect (! keepFlac[(size_t) indexOf ("Pack E/Kick 48k.wav")]);
             expectEquals ((int) std::count (keepFlac.begin(), keepFlac.end(), true), 3);
 
-            // Garder « Kick A.wav » : même nom que la caisse claire dans Kick/, d'où le suffixe _2.
+            // Garder « Kick A.wav » : même nom que la caisse claire, mais chacun dans le dossier de son kit.
             for (auto& [key, value] : decisions)
                 value = "keep:" + kits.getChildFile ("Pack A/Kick A.wav").getFullPathName();
             const auto keepA = LibraryBuilder::selectSounds (*r, decisions);
@@ -309,7 +310,7 @@ public:
             juce::StringArray destinations;
             for (auto& item : collide.toCopy)
                 destinations.add (item.destination);
-            expect (destinations.contains ("Kick/Kick A.wav") && destinations.contains ("Kick/Kick A_2.wav"),
+            expect (destinations.contains ("Kick/Pack A/Kick A.wav") && destinations.contains ("Kick/Pack F/Kick A.wav"),
                     destinations.joinIntoString (", "));
 
             beginTest (juce::String::fromUTF8 ("Journal : annuler supprime exactement les fichiers copiés"));
@@ -455,6 +456,180 @@ public:
     }
 };
 
+
+//==============================================================================
+class MapTests final : public juce::UnitTest
+{
+public:
+    MapTests() : juce::UnitTest (juce::String::fromUTF8 ("Carte des sons"), "dko") {}
+
+    static SoundInfo analyse (const juce::AudioBuffer<float>& b)
+    {
+        SoundInfo s;
+        s.readable = true;
+        Fingerprint::analyseSamples (b.getReadPointer (0), b.getNumSamples(), rate, s);
+        return s;
+    }
+
+    // Snare variée : bruit plus ou moins long, ton plus ou moins grave.
+    static juce::AudioBuffer<float> snareVariant (int seed, float decay, double toneHz)
+    {
+        const auto length = (int) (rate * 0.4);
+        juce::AudioBuffer<float> b (1, length);
+        juce::Random random (seed);
+        for (int i = 0; i < length; ++i)
+        {
+            const auto t = i / rate;
+            b.setSample (0, i, (float) ((0.6 * (random.nextFloat() * 2.0f - 1.0f) + 0.4 * std::sin (juce::MathConstants<double>::twoPi * toneHz * t))
+                                        * std::exp (-t / decay)) * 0.8f);
+        }
+        return b;
+    }
+
+    static juce::AudioBuffer<float> hatVariant (int seed, float decay)
+    {
+        const auto length = (int) (rate * 0.3);
+        juce::AudioBuffer<float> b (1, length);
+        juce::Random random (seed);
+        float previous = 0.0f;
+        for (int i = 0; i < length; ++i)
+        {
+            const auto noise = random.nextFloat() * 2.0f - 1.0f;
+            b.setSample (0, i, (float) ((noise - previous) * 0.5 * std::exp (-(i / rate) / decay)));
+            previous = noise;
+        }
+        return b;
+    }
+
+    void runTest() override
+    {
+        // 3 familles de 12 sons : kicks, snares, hi-hats, avec des variations.
+        std::vector<SoundInfo> sounds;
+        std::vector<int> family;
+        for (int i = 0; i < 12; ++i)
+        {
+            sounds.push_back (analyse (makeKick (42.0f + 2.0f * i, 0.10f + 0.02f * (float) (i % 5))));        family.push_back (0);
+            sounds.push_back (analyse (snareVariant (100 + i, 0.05f + 0.01f * (float) (i % 4), 170.0 + 8.0 * i))); family.push_back (1);
+            sounds.push_back (analyse (hatVariant (200 + i, 0.015f + 0.004f * (float) (i % 4))));             family.push_back (2);
+        }
+        sounds.push_back (SoundInfo{});   // son illisible : pas de portrait
+        family.push_back (-1);
+
+        std::vector<std::vector<float>> portraits;
+        for (auto& s : sounds)
+            portraits.push_back (SoundMap::describe (s));
+
+        beginTest (juce::String::fromUTF8 ("Portraits"));
+        expectEquals ((int) portraits[0].size(), SoundMap::descriptorSize);
+        expect (portraits.back().empty());
+
+        beginTest (juce::String::fromUTF8 ("Même son à −6 dB : presque identique"));
+        {
+            auto quiet = makeKick (50.0f, 0.18f);
+            quiet.applyGain (0.5f);
+            const auto a = SoundMap::describe (analyse (makeKick (50.0f, 0.18f)));
+            const auto b = SoundMap::describe (analyse (quiet));
+            const auto pct = SoundMap::closeness (SoundMap::distance (a, b));
+            logMessage ("  ressemblance kick / kick -6 dB : " + juce::String (pct, 1) + " %");
+            expectGreaterThan (pct, 90.0f);
+        }
+
+        beginTest (juce::String::fromUTF8 ("Sons similaires : la même famille d'abord"));
+        int correct = 0, total = 0;
+        for (int t = 0; t < 36; ++t)
+        {
+            const auto near = SoundMap::nearest (portraits, t, 5);
+            expectEquals ((int) near.size(), 5);
+            for (auto& nb : near)
+            {
+                expect (nb.index != t && family[(size_t) nb.index] >= 0);
+                correct += family[(size_t) nb.index] == family[(size_t) t] ? 1 : 0;
+                ++total;
+            }
+            for (size_t j = 1; j < near.size(); ++j)
+                expect (near[j].percent <= near[j - 1].percent);
+        }
+        logMessage ("  voisins de la même famille : " + juce::String (correct) + " / " + juce::String (total));
+        expectGreaterOrEqual (correct, total * 9 / 10);
+
+        {
+            const auto kickVsHat = SoundMap::closeness (SoundMap::distance (portraits[0], portraits[2]));
+            const auto kickVsKick = SoundMap::closeness (SoundMap::distance (portraits[0], portraits[3]));
+            logMessage ("  kick/kick : " + juce::String (kickVsKick, 1) + " %, kick/hat : " + juce::String (kickVsHat, 1) + " %");
+            expectGreaterThan (kickVsKick, kickVsHat + 20.0f);
+        }
+
+        beginTest (juce::String::fromUTF8 ("Carte : points dans le cadre, familles regroupées"));
+        const auto map = SoundMap::layout (portraits);
+        expectEquals ((int) map.size(), (int) sounds.size());
+        expect (! map.back().placed);
+
+        for (int i = 0; i < 36; ++i)
+        {
+            expect (map[(size_t) i].placed);
+            expect (map[(size_t) i].x >= 0.0f && map[(size_t) i].x <= 1.0f && map[(size_t) i].y >= 0.0f && map[(size_t) i].y <= 1.0f);
+        }
+
+        // Pour chaque son, son plus proche voisin sur la carte est de la même famille.
+        int sameOnMap = 0;
+        for (int i = 0; i < 36; ++i)
+        {
+            int best = -1;
+            float bestD = 1e9f;
+            for (int j = 0; j < 36; ++j)
+            {
+                if (j == i) continue;
+                const auto d = std::hypot (map[(size_t) i].x - map[(size_t) j].x, map[(size_t) i].y - map[(size_t) j].y);
+                if (d < bestD) { bestD = d; best = j; }
+            }
+            sameOnMap += family[(size_t) best] == family[(size_t) i] ? 1 : 0;
+        }
+        logMessage ("  voisin le plus proche sur la carte, même famille : " + juce::String (sameOnMap) + " / 36");
+        expectGreaterOrEqual (sameOnMap, 32);
+
+        beginTest (juce::String::fromUTF8 ("Carte : toujours la même, et pas de points superposés"));
+        const auto again = SoundMap::layout (portraits);
+        bool same = true;
+        for (size_t i = 0; i < map.size(); ++i)
+            same = same && map[i].x == again[i].x && map[i].y == again[i].y;
+        expect (same);
+
+        {
+            std::vector<std::vector<float>> twins (5, portraits[0]);
+            const auto t = SoundMap::layout (twins);
+            float minD = 1.0f;
+            for (int i = 0; i < 5; ++i)
+                for (int j = i + 1; j < 5; ++j)
+                    minD = juce::jmin (minD, std::hypot (t[(size_t) i].x - t[(size_t) j].x, t[(size_t) i].y - t[(size_t) j].y));
+            expectGreaterThan (minD, 0.02f);
+        }
+
+        beginTest (juce::String::fromUTF8 ("Carte : cas limites et abandon"));
+        expect (SoundMap::layout ({}).empty());
+        const auto one = SoundMap::layout ({ portraits[0] });
+        expect (one.size() == 1 && one[0].placed);
+        expect (SoundMap::layout (portraits, [] { return true; }).empty());
+
+        beginTest (juce::String::fromUTF8 ("Carte : 3 000 sons en un temps raisonnable"));
+        {
+            std::vector<std::vector<float>> many;
+            for (int i = 0; i < 3000; ++i)
+            {
+                auto p = portraits[(size_t) (i % 36)];
+                for (size_t a = 0; a < p.size(); ++a)
+                    p[a] += 0.05f * (float) std::sin (i * 0.37 + a);
+                many.push_back (std::move (p));
+            }
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto big = SoundMap::layout (many);
+            const auto seconds = (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
+            logMessage ("  3 000 sons placés en " + juce::String (seconds, 2) + " s");
+            expectEquals ((int) big.size(), 3000);
+            expectLessThan (seconds, 30.0);
+        }
+    }
+};
+
 // Le script d'installation de la mise à jour : chemins bien protégés, version affichée.
 struct UpdateScriptTests final : public juce::UnitTest
 {
@@ -490,6 +665,7 @@ struct UpdateScriptTests final : public juce::UnitTest
 };
 
 static NameTests nameTests;
+static MapTests mapTests;
 static UpdateScriptTests updateScriptTests;
 static SortTests sortTests;
 static DetectionTests detectionTests;

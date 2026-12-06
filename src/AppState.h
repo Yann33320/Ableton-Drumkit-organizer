@@ -3,6 +3,7 @@
 #include <juce_events/juce_events.h>
 #include "core/LibraryBuilder.h"
 #include "core/Classifier.h"
+#include "core/SoundMap.h"
 #include "PreviewPlayer.h"
 
 // Un son chargé pour l'affichage et l'écoute : l'audio, et le résumé de sa forme d'onde.
@@ -16,6 +17,14 @@ struct AudioClip
     std::vector<float> peaks;           // paires min/max, peaksPerSecond paires par seconde
     static constexpr int peaksPerSecond = 400;
     bool ok = false;
+};
+
+// La carte des sons calculée pour un résultat de scan donné.
+struct MapData
+{
+    std::shared_ptr<const dko::ScanResults> source;
+    std::vector<std::vector<float>> portraits;      // un par son de source->sounds
+    std::vector<dko::SoundMap::Point> points;       // même ordre
 };
 
 // L'état de l'outil, partagé par toutes les pages : réglages, scan, résultats, décisions.
@@ -45,6 +54,7 @@ public:
     // Réglages
     void setThreshold (float);
     void setReduceAnimations (bool);
+    void setUiSounds (bool);
 
     // Décisions sur les groupes (rien n'est copié ni supprimé à ce stade)
     enum class Status { toCheck, keepOne, keepAll };
@@ -84,6 +94,20 @@ public:
     const std::vector<dko::JournalEntry>& getJournal() const      { return journal; }
     bool undo (const juce::String& entryId, juce::String& error);
 
+    // Carte des sons (v2) : calculée en arrière-plan à la première visite, puis après chaque scan.
+    std::shared_ptr<const MapData> getMap() const;                 // nul tant qu'elle n'est pas prête
+    void requestMap();
+    bool isMapping() const                                         { return mapping.load(); }
+    float getMapProgress() const                                   { return mapProgress.load(); }
+
+    // Les k sons les plus ressemblants (copies exactes du son exclues). onlyLibrary : seulement
+    // les sons gardés pour la bibliothèque propre.
+    std::vector<dko::SoundMap::Neighbour> similarTo (int sound, int k, bool onlyLibrary) const;
+
+    // « Voir sur la carte » depuis une autre page.
+    std::function<void (int)> onShowOnMapRequested;
+    void showOnMap (int sound)                                     { if (onShowOnMapRequested) onShowOnMapRequested (sound); }
+
     // Écoute et formes d'onde
     using ClipCallback = std::function<void (std::shared_ptr<const AudioClip>)>;
     void loadClip (const juce::String& path, ClipCallback);
@@ -117,6 +141,12 @@ private:
     std::atomic<bool> building { false }, buildStop { false };
     dko::LibraryBuilder::Progress buildProgress;
     juce::ThreadPool builder { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer copie").withNumberOfThreads (1) };
+
+    std::shared_ptr<const MapData> map;
+    std::shared_ptr<const dko::ScanResults> mapRequestedFor;
+    std::atomic<bool> mapping { false }, mapStop { false };
+    std::atomic<float> mapProgress { 0.0f };
+    juce::ThreadPool mapper { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer carte").withNumberOfThreads (1) };
 
     juce::ThreadPool clipLoader { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer audio").withNumberOfThreads (1) };
     std::map<juce::String, std::shared_ptr<const AudioClip>> clips;

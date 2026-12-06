@@ -182,10 +182,10 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
     g.fillAll (juce::Colours::black.withAlpha (0.6f));
 
     const auto b = box.toFloat();
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (b, theme::radius);
-    g.setColour (theme::border.brighter (0.2f));
-    g.drawRoundedRectangle (b.reduced (0.5f), theme::radius, 1.0f);
+    g.setColour (juce::Colour (0xff15161b));
+    g.fillRoundedRectangle (b, theme::mediaRadius);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawRoundedRectangle (b.reduced (0.5f), theme::mediaRadius, 1.0f);
 
     auto inner = box.reduced (28, 24).toFloat();
 
@@ -225,7 +225,7 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
             g.drawText (value, row, juce::Justification::centredRight);
         };
 
-        line (juce::String::fromUTF8 ("SONS COPIÉS"), juce::String ((int) plan.toCopy.size()), theme::lime);
+        line (juce::String::fromUTF8 ("SONS COPIÉS"), juce::String ((int) plan.toCopy.size()), theme::accent);
         if (plan.alreadyThere > 0)
             line (juce::String::fromUTF8 ("DÉJÀ DANS CETTE BIBLIOTHÈQUE"), juce::String (plan.alreadyThere), theme::text);
         line (juce::String::fromUTF8 ("DOUBLONS LAISSÉS DE CÔTÉ"), juce::String (plan.duplicatesLeftOut), theme::text);
@@ -274,9 +274,9 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
         g.drawText (juce::String (done) + " / " + juce::String (progress.total.load()), inner.removeFromTop (34.0f), juce::Justification::centredLeft);
 
         auto bar = inner.removeFromTop (6.0f);
-        g.setColour (theme::lime.withAlpha (0.15f));
+        g.setColour (theme::accent.withAlpha (0.15f));
         g.fillRoundedRectangle (bar, 2.0f);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) done / (float) total), 2.0f);
         inner.removeFromTop (14.0f);
 
@@ -287,7 +287,7 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
     }
     else if (const auto* entry = state.lastBuild())
     {
-        theme::drawLedLabel (g, inner.getX(), inner.getY() + 10.0f, entry->interrupted ? theme::amber : theme::lime,
+        theme::drawLedLabel (g, inner.getX(), inner.getY() + 10.0f, entry->interrupted ? theme::amber : theme::accent,
                              entry->interrupted ? juce::String::fromUTF8 ("COPIE INTERROMPUE") : juce::String::fromUTF8 ("BIBLIOTHÈQUE CRÉÉE"));
         inner.removeFromTop (30.0f);
         g.setFont (theme::mono (22.0f));

@@ -58,6 +58,31 @@ void PreviewPlayer::stop()
     }
 }
 
+void PreviewPlayer::tick (float pitch)
+{
+    // Un « blip » de 30 ms : sinus aigu qui descend un peu, attaque douce, chute rapide. −24 dB.
+    const auto rate = hostRate.load();
+    const auto length = (int) (rate * 0.03);
+    auto b = std::make_shared<juce::AudioBuffer<float>> (1, length);
+    const auto startHz = 1800.0 + 900.0 * juce::jlimit (0.0f, 1.0f, pitch);
+    double phase = 0.0;
+
+    for (int i = 0; i < length; ++i)
+    {
+        const auto t = i / rate;
+        phase += juce::MathConstants<double>::twoPi * startHz * (1.0 - 0.25 * t / 0.03) / rate;
+        const auto env = juce::jmin (1.0, t / 0.002) * std::exp (-t / 0.008);
+        b->setSample (0, i, (float) (std::sin (phase) * env * 0.063));
+    }
+
+    std::shared_ptr<juce::AudioBuffer<float>> old;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        old = std::exchange (tickSound, b);
+        tickPosition = 0;
+    }
+}
+
 double PreviewPlayer::getPositionSeconds() const
 {
     return (double) position.load() / hostRate.load();
@@ -67,7 +92,18 @@ void PreviewPlayer::render (juce::AudioBuffer<float>& output, int startSample, i
 {
     const juce::SpinLock::ScopedTryLockType sl (lock);
 
-    if (! sl.isLocked() || voice == nullptr || ! playing.load())
+    if (! sl.isLocked())
+        return;
+
+    if (auto tp = tickPosition.load(); tp >= 0 && tickSound != nullptr)
+    {
+        const auto n = (int) juce::jmin<juce::int64> (numSamples, tickSound->getNumSamples() - tp);
+        for (int ch = 0; ch < output.getNumChannels() && n > 0; ++ch)
+            output.addFrom (ch, startSample, *tickSound, 0, (int) tp, n);
+        tickPosition = n > 0 && tp + n < tickSound->getNumSamples() ? tp + n : -1;
+    }
+
+    if (voice == nullptr || ! playing.load())
         return;
 
     const auto& data = voice->data;

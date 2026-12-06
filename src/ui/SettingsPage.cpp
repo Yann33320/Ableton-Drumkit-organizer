@@ -5,10 +5,7 @@ namespace
 {
     void drawBlock (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& text)
     {
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (r.toFloat(), theme::radius);
-        g.setColour (theme::border);
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), theme::radius, 1.0f);
+        theme::drawLine (g, r.toFloat());
 
         auto inner = r.reduced (18, 14);
         g.setColour (theme::text);
@@ -31,6 +28,10 @@ SettingsPage::SettingsPage (AppState& s) : state (s)
     reduceAnimations.setToggleState (state.getSettings().reduceAnimations, juce::dontSendNotification);
     reduceAnimations.onClick = [this] { state.setReduceAnimations (reduceAnimations.getToggleState()); };
     addAndMakeVisible (reduceAnimations);
+
+    uiSounds.setToggleState (state.getSettings().uiSounds, juce::dontSendNotification);
+    uiSounds.onClick = [this] { state.setUiSounds (uiSounds.getToggleState()); };
+    addAndMakeVisible (uiSounds);
 
     fullScanButton.onClick = [this] { state.fullScan(); };
     addAndMakeVisible (fullScanButton);
@@ -139,7 +140,7 @@ void SettingsPage::resized()
         r.removeFromLeft (16);
     auto right = twoColumns ? r : left;
 
-    detectionBlock = left.removeFromTop (140);
+    detectionBlock = left.removeFromTop (170);
     left.removeFromTop (14);
     sortBlock = left.removeFromTop (120);
     left.removeFromTop (14);
@@ -154,6 +155,7 @@ void SettingsPage::resized()
     sliderRow.removeFromRight (70);
     threshold.setBounds (sliderRow);
     reduceAnimations.setBounds (d.removeFromTop (30).withWidth (260));
+    uiSounds.setBounds (d.removeFromTop (30).withWidth (300));
 
     auto sortButtons = sortBlock.reduced (18, 14).removeFromBottom (32);
     categoriesButton.setBounds (sortButtons.removeFromLeft (190));
@@ -172,7 +174,7 @@ void SettingsPage::paint (juce::Graphics& g)
                juce::String::fromUTF8 ("Seuil des quasi-doublons : plus il est haut, moins il y a d'alertes. 90 % par défaut."));
 
     auto value = threshold.getBounds().withX (threshold.getRight() + 12).withWidth (60);
-    g.setColour (theme::lime);
+    g.setColour (theme::accent);
     g.setFont (theme::mono (15.0f));
     g.drawText (juce::String ((int) threshold.getValue()) + " %", value, juce::Justification::centredLeft);
 

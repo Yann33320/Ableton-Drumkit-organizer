@@ -93,23 +93,43 @@ jobs:
           path: DrumkitOrganizer-*.zip
           retention-days: 30
 
-  # Quand une Release vX.Y.Z est publiée sur GitHub, y ajoute les zips Mac et Windows :
-  # téléchargement public, sans compte, et lu par le bouton « Vérifier les mises à jour ».
+  # Publication automatique : à chaque fusion dans main, si la version de CMakeLists.txt
+  # n'a pas encore de Release, GitHub crée la Release vX.Y.Z (et son tag) avec les zips
+  # Mac et Windows. Téléchargement public, lu par la mise à jour depuis le plugin.
+  # Une Release publiée à la main depuis la page Releases reçoit aussi ses zips.
   release:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Vérifier que le tag correspond à la version du plugin
+      - name: Lire la version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(grep -oP 'project\(DrumkitOrganizer VERSION \K[0-9.]+' CMakeLists.txt)
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME différent de la version $version de CMakeLists.txt"; exit 1; }
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME différent de la version $version de CMakeLists.txt"; exit 1; }
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "La Release v$version existe déjà : rien à publier (changer VERSION dans CMakeLists.txt pour une nouvelle version)."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
         with:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
+        if: steps.version.outputs.publish == 'true'
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Drumkit Organizer ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
           files: DrumkitOrganizer-*.zip

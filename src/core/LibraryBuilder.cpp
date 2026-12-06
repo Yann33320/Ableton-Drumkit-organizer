@@ -227,10 +227,23 @@ LibraryPlan plan (const ScanResults& r, const std::vector<bool>& selected, const
         }
 
         const auto category = i < categoryOf.size() ? juce::jlimit (0, (int) Category::unsorted, categoryOf[i]) : (int) Category::unsorted;
-        const auto folder = Category::name (category);
         const auto file = s.getFile();
 
-        // Nom d'origine ; « _2 », « _3 »… si un autre son porte déjà ce nom dans la catégorie.
+        // Catégorie, puis un sous-dossier au nom du drumkit d'origine (premier dossier sous le dossier suivi).
+        juce::String kit;
+        for (auto& w : watched)
+        {
+            const juce::File root (w);
+            if (file.isAChildOf (root))
+            {
+                const auto rel = file.getRelativePathFrom (root).replaceCharacter ('\\', '/');
+                kit = rel.containsChar ('/') ? rel.upToFirstOccurrenceOf ("/", false, false) : root.getFileName();
+                break;
+            }
+        }
+        const auto folder = Category::name (category) + (kit.isNotEmpty() ? "/" + kit : juce::String());
+
+        // Nom d'origine ; « _2 », « _3 »… si un autre son porte déjà ce nom dans ce dossier.
         juce::String destination;
         for (int n = 1;; ++n)
         {
@@ -347,12 +360,14 @@ bool undo (JournalEntry& entry, juce::String& error)
 
     if (output.isDirectory())
     {
-        for (int i = 0; i < Category::count; ++i)
-        {
-            const auto dir = output.getChildFile (Category::name (i));
-            if (dir.isDirectory() && dir.getNumberOfChildFiles (juce::File::findFilesAndDirectories, "*") == 0)
+        // Dossiers de kit puis de catégorie devenus vides.
+        for (auto& rel : removed)
+            for (auto dir = output.getChildFile (rel).getParentDirectory(); dir.isAChildOf (output); dir = dir.getParentDirectory())
+            {
+                if (! dir.isDirectory() || dir.getNumberOfChildFiles (juce::File::findFilesAndDirectories, "*") > 0)
+                    break;
                 dir.deleteFile();
-        }
+            }
 
         if (manifest.entries.empty())
         {

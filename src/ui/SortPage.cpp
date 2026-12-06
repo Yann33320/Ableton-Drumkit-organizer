@@ -50,14 +50,14 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
 
     if (active)
     {
-        g.setColour (theme::lime.withAlpha (0.18f));
+        g.setColour (theme::accent.withAlpha (0.18f));
         g.drawRoundedRectangle (r.expanded (1.5f), theme::radius + 1.5f, 3.0f);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.drawRoundedRectangle (r, theme::radius, 1.5f);
     }
     else
     {
-        g.setColour (down ? theme::lime.withAlpha (0.5f) : theme::border);
+        g.setColour (down ? theme::accent.withAlpha (0.5f) : theme::border);
         g.drawRoundedRectangle (r.reduced (0.5f), theme::radius, 1.0f);
     }
 
@@ -67,12 +67,12 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
     g.drawText (getButtonText(), inner.removeFromTop (18.0f), juce::Justification::topLeft, true);
 
     g.setFont (theme::mono (juce::jlimit (16.0f, 26.0f, r.getHeight() * 0.28f)));
-    g.setColour (active ? theme::lime : (count > 0 ? theme::text : theme::textDim.withAlpha (0.6f)));
+    g.setColour (active ? theme::accent : (count > 0 ? theme::text : theme::textDim.withAlpha (0.6f)));
     g.drawText (juce::String (count), inner, juce::Justification::bottomLeft);
 
     // LED ambre : des sons à vérifier dans ce pad (« Non classé » tant qu'il n'est pas vide).
     const auto warn = owner.unsure[(size_t) category] > 0 || (category == Category::unsorted && count > 0);
-    theme::drawLed (g, { r.getRight() - 14.0f, r.getY() + 14.0f }, warn ? theme::amber : theme::lime, warn || count > 0, 7.0f);
+    theme::drawLed (g, { r.getRight() - 14.0f, r.getY() + 14.0f }, warn ? theme::amber : theme::accent, warn || count > 0, 7.0f);
 }
 
 //==============================================================================
@@ -83,6 +83,15 @@ SortPage::SortPage (AppState& s) : state (s)
 
     genreFilter.onChange = [this] { rebuild(); };
     kitFilter.onChange = [this] { rebuild(); };
+
+    for (auto* chip : { &byTypeChip, &byKitChip })
+    {
+        theme::makeChip (*chip);
+        chip->setClickingTogglesState (false);
+        addAndMakeVisible (chip);
+    }
+    byTypeChip.onClick = [this] { byKit = false; list.deselectAllRows(); playingRow = -1; rebuild(); };
+    byKitChip.onClick  = [this] { byKit = true;  list.deselectAllRows(); playingRow = -1; rebuild(); };
     genreFilter.setTooltip (juce::String::fromUTF8 ("Genre déduit du nom du pack ou du dossier du kit"));
     addAndMakeVisible (genreFilter);
     addAndMakeVisible (kitFilter);
@@ -233,18 +242,29 @@ void SortPage::rebuild()
             ++counts[(size_t) c];
             if (! state.isSure (i))
                 ++unsure[(size_t) c];
-            if (c == currentPad)
+            if (byKit || c == currentPad)
                 rows.push_back (i);
         }
 
         std::sort (rows.begin(), rows.end(), [this] (int a, int b)
         {
+            if (byKit)
+            {
+                const auto ka = juce::File (state.kitOf (a)).getFileName(), kb = juce::File (state.kitOf (b)).getFileName();
+                if (ka != kb)
+                    return ka.compareNatural (kb) < 0;
+                if (state.categoryOf (a) != state.categoryOf (b))
+                    return state.categoryOf (a) < state.categoryOf (b);
+            }
             const auto sa = state.isSure (a), sb = state.isSure (b);
             if (sa != sb)
                 return ! sa;   // les « à vérifier » d'abord
             return results->sounds[(size_t) a].getFile().getFileName().compareNatural (results->sounds[(size_t) b].getFile().getFileName()) < 0;
         });
     }
+
+    byTypeChip.setToggleState (! byKit, juce::dontSendNotification);
+    byKitChip.setToggleState (byKit, juce::dontSendNotification);
 
     const auto kitIndex = kitFilter.getSelectedId() - 2;
     const auto hasKit = juce::isPositiveAndBelow (kitIndex, kitPaths.size());
@@ -272,6 +292,7 @@ void SortPage::rebuild()
 void SortPage::selectPad (int category)
 {
     currentPad = category;
+    byKit = false;
     list.deselectAllRows();
     playingRow = -1;
     rebuild();
@@ -340,7 +361,7 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
     {
         g.setColour (theme::raised);
         g.fillRoundedRectangle (r, theme::smallRadius);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRect (r.withWidth (2.0f).reduced (0.0f, 6.0f));
     }
 
@@ -351,7 +372,7 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
         auto play = juce::Rectangle<float> (14.0f, r.getCentreY() - 7.0f, 14.0f, 14.0f);
         juce::Path tri;
         tri.addTriangle (play.getX() + 2.0f, play.getY(), play.getX() + 2.0f, play.getBottom(), play.getRight(), play.getCentreY());
-        g.setColour (playing ? theme::lime : theme::textDim);
+        g.setColour (playing ? theme::accent : theme::textDim);
         g.fillPath (tri);
     }
 
@@ -360,11 +381,11 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
               juce::String::fromUTF8 ("Changer ▾"), theme::text);
     if (! sure)
         drawChip (g, right.removeFromRight ((float) chipConfirm).withSizeKeepingCentre ((float) chipConfirm - 8.0f, 24.0f),
-                  juce::String::fromUTF8 ("✓ Valider"), theme::lime);
+                  juce::String::fromUTF8 ("✓ Valider"), theme::accent);
 
     auto text = r.withTrimmedLeft (40.0f);
     g.setFont (theme::bold (13.0f));
-    g.setColour (playing ? theme::lime : theme::text);
+    g.setColour (playing ? theme::accent : theme::text);
     g.drawText (s.getFile().getFileName(), text.removeFromTop (r.getHeight() * 0.55f).withTrimmedTop (3.0f), juce::Justification::bottomLeft, true);
 
     auto sub = text.withTrimmedTop (2.0f);
@@ -374,7 +395,8 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
     g.setFont (theme::label (9.5f));
     g.setColour (theme::textDim);
     const auto kitName = juce::File (state.kitOf (i)).getFileName();
-    g.drawText (sourceLabel (state.sourceOf (i)) + juce::String::fromUTF8 ("  ·  ") + kitName.toUpperCase(),
+    g.drawText (sourceLabel (state.sourceOf (i)) + juce::String::fromUTF8 ("  ·  ")
+                  + (byKit ? kitName.toUpperCase() + juce::String::fromUTF8 ("  ·  ") + Category::name (state.categoryOf (i)).toUpperCase() : kitName.toUpperCase()),
                 sub.withHeight (14.0f), juce::Justification::centredLeft, true);
 
     g.setColour (theme::border.withAlpha (0.6f));
@@ -435,6 +457,9 @@ void SortPage::resized()
     kitFilter.setBounds (f.removeFromLeft (220));
     f.removeFromLeft (8);
     kitGenreButton.setBounds (f.removeFromLeft (220));
+    byKitChip.setBounds (f.removeFromRight (112).reduced (0, 1));
+    f.removeFromRight (6);
+    byTypeChip.setBounds (f.removeFromRight (92).reduced (0, 1));
     r.removeFromTop (12);
 
     footer = r.removeFromBottom (44);
@@ -463,13 +488,13 @@ void SortPage::resized()
 
 void SortPage::paint (juce::Graphics& g)
 {
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (listPane.toFloat(), theme::radius);
+    theme::drawLine (g, listPane.toFloat(), true);
 
     auto head = listPane.reduced (18, 0).removeFromTop (50).toFloat();
     g.setColour (theme::text);
     g.setFont (theme::title (18.0f));
-    g.drawText (Category::name (currentPad), head, juce::Justification::centredLeft);
+    const auto kitShown = kitFilter.getSelectedId() > 1 ? kitFilter.getText() : juce::String::fromUTF8 ("Tous les drumkits");
+    g.drawText (byKit ? kitShown : Category::name (currentPad), head, juce::Justification::centredLeft);
 
     g.setFont (theme::mono (12.0f));
     g.setColour (theme::textDim);

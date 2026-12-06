@@ -13,6 +13,7 @@ struct Settings
     juce::StringArray folders;
     float threshold = 90.0f;           // seuil des quasi-doublons, en %
     bool reduceAnimations = false;
+    bool uiSounds = true;              // petit son au survol des points de la carte
     juce::int64 lastScan = 0;          // millisecondes depuis 1970, 0 = jamais
     std::map<juce::String, juce::String> decisions;   // clé de groupe → "keep:<chemin>" ou "both"
     std::map<juce::String, juce::String> categories;  // chemin d'un son → catégorie choisie ou validée à la main

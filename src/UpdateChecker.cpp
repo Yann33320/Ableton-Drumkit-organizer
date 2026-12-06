@@ -89,11 +89,24 @@ void UpdateChecker::doCheck()
     int statusCode = 0;
     auto stream = juce::URL (latestReleaseUrl).createInputStream (requestOptions().withStatusCode (&statusCode));
 
+    // Deuxième essai, plus patient (premier accès réseau lent, Wi-Fi qui se réveille…).
+    if (stream == nullptr && ! threadShouldExit())
+        stream = juce::URL (latestReleaseUrl).createInputStream (requestOptions().withConnectionTimeoutMs (25000).withStatusCode (&statusCode));
+
     if (stream == nullptr || statusCode != 200)
     {
-        // 404 : aucune version publiée pour l'instant.
-        publish ({ State::failed, {}, statusCode == 404 ? juce::String::fromUTF8 ("Aucune version publiée")
-                                                        : juce::String::fromUTF8 ("Impossible de joindre GitHub"), {} });
+        // Message précis, pour savoir d'où vient le problème.
+        juce::String reason;
+        if (stream == nullptr && statusCode == 0)
+            reason = juce::String::fromUTF8 ("Impossible de joindre GitHub : pas de réponse (connexion Internet, pare-feu ou proxy ?)");
+        else if (statusCode == 404)
+            reason = juce::String::fromUTF8 ("Aucune version publiée (GitHub 404)");
+        else if (statusCode == 403 || statusCode == 429)
+            reason = juce::String::fromUTF8 ("GitHub limite les vérifications : réessayez dans une heure (code ") + juce::String (statusCode) + ")";
+        else
+            reason = juce::String::fromUTF8 ("GitHub a répondu avec une erreur (code ") + juce::String (statusCode) + ")";
+
+        publish ({ State::failed, {}, reason, {} });
         return;
     }
 
@@ -166,7 +179,7 @@ void UpdateChecker::doDownload()
     if (! ok || ! partial.moveFileTo (target))
     {
         partial.deleteFile();
-        publish ({ State::failed, {}, juce::String::fromUTF8 ("Échec du téléchargement"), {} });
+        publish ({ State::failed, {}, juce::String::fromUTF8 ("Échec du téléchargement") + (statusCode != 0 && statusCode != 200 ? " (code " + juce::String (statusCode) + ")" : juce::String (" (pas de réponse)")), {} });
         return;
     }
 

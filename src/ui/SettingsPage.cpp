@@ -1,4 +1,5 @@
 #include "SettingsPage.h"
+#include "../SelfUpdate.h"
 
 namespace
 {
@@ -47,7 +48,7 @@ SettingsPage::SettingsPage (AppState& s) : state (s)
     updateButton.onClick = [this]
     {
         if (downloadedUpdate.existsAsFile())
-            downloadedUpdate.revealToUser();
+            confirmInstall();
         else if (updateButton.getProperties()["canDownload"])
             updateChecker.downloadUpdate();
         else
@@ -86,14 +87,46 @@ void SettingsPage::showUpdateStatus (const UpdateChecker::Status& s)
     else if (s.state == State::downloaded)
     {
         downloadedUpdate = s.downloadedFile;
-        downloadedUpdate.revealToUser();
-        updateButton.setButtonText (juce::String::fromUTF8 ("Afficher le fichier"));
-        updateText = juce::String::fromUTF8 ("Téléchargé. Fermez Ableton puis installez (voir le guide).");
+        downloadedVersion = s.latestVersion;
+        updateButton.setButtonText (juce::String::fromUTF8 ("Installer la v") + s.latestVersion);
+        updateText = juce::String::fromUTF8 ("v") + s.latestVersion + juce::String::fromUTF8 (" téléchargée. Cliquez sur Installer (il faudra ensuite fermer Ableton).");
     }
     else if (! busy)
         updateButton.setButtonText (juce::String::fromUTF8 ("Vérifier les mises à jour"));
 
     repaint();
+}
+
+void SettingsPage::confirmInstall()
+{
+   #if JUCE_WINDOWS
+    const auto how = juce::String::fromUTF8 ("Windows va demander une autorisation (le plugin est dans Program Files). ");
+   #else
+    const auto how = juce::String::fromUTF8 ("Elle s'ouvre dans le Terminal. ");
+   #endif
+    const auto text = juce::String::fromUTF8 ("Une petite fenêtre d'installation va s'ouvrir. ") + how
+                    + juce::String::fromUTF8 ("Enregistrez votre projet puis fermez Ableton : elle remplace alors le plugin "
+                                              "et vous dit quand rouvrir Ableton. Vos sons et vos réglages ne sont pas touchés.");
+
+    auto* window = new juce::AlertWindow (juce::String::fromUTF8 ("Installer la v") + downloadedVersion + " ?", text,
+                                          juce::MessageBoxIconType::NoIcon, this);
+    window->setLookAndFeel (&getLookAndFeel());
+    window->addButton ("Installer", 1);
+    window->addButton ("Plus tard", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<SettingsPage> safe (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe] (int result)
+    {
+        if (result != 1 || safe == nullptr)
+            return;
+
+        juce::String error;
+        if (SelfUpdate::launchInstaller (safe->downloadedUpdate, safe->downloadedVersion, error))
+            safe->updateText = juce::String::fromUTF8 ("Installation lancée : fermez Ableton, puis suivez la fenêtre d'installation.");
+        else
+            safe->updateText = error;
+        safe->repaint();
+    }), true);
 }
 
 void SettingsPage::resized()

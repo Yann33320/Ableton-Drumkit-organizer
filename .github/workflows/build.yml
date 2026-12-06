@@ -28,6 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Lire le numéro de version
+        shell: bash
+        run: echo "VERSION=$(grep -oE 'project\(DrumkitOrganizer VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')" >> "$GITHUB_ENV"
+
       - name: Configurer
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
@@ -71,7 +75,7 @@ jobs:
           cp -R "$ARTEFACTS/VST3/Drumkit Organizer.vst3" "$ARTEFACTS/AU/Drumkit Organizer.component" "$ARTEFACTS/Standalone/Drumkit Organizer.app" package/
           codesign --force --deep --sign - package/*
           cp docs/INSTALLATION.md package/
-          ditto -c -k --keepParent package DrumkitOrganizer-Mac.zip
+          ditto -c -k --keepParent package "DrumkitOrganizer-v$VERSION-Mac.zip"
 
       - name: Préparer le zip (Windows)
         if: runner.os == 'Windows'
@@ -81,11 +85,11 @@ jobs:
           Copy-Item -Recurse "$env:ARTEFACTS/VST3/Drumkit Organizer.vst3" package/
           Copy-Item "$env:ARTEFACTS/Standalone/Drumkit Organizer.exe" package/
           Copy-Item docs/INSTALLATION.md package/
-          Compress-Archive -Path package/* -DestinationPath DrumkitOrganizer-Windows.zip
+          Compress-Archive -Path package/* -DestinationPath "DrumkitOrganizer-v$env:VERSION-Windows.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DrumkitOrganizer-${{ matrix.name }}
+          name: DrumkitOrganizer-v${{ env.VERSION }}-${{ matrix.name }}
           path: DrumkitOrganizer-*.zip
           retention-days: 30
 

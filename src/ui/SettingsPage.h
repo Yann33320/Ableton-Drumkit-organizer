@@ -4,7 +4,7 @@
 #include "../AppState.h"
 #include "../UpdateChecker.h"
 
-// Page Réglages : seuil des quasi-doublons, animations, scan complet, mises à jour.
+// Page Réglages : seuil des quasi-doublons, animations, mots-clés du tri, scan complet, mises à jour.
 class SettingsPage final : public juce::Component, private juce::ChangeListener
 {
 public:
@@ -27,7 +27,11 @@ private:
     UpdateChecker updateChecker;
     juce::File downloadedUpdate;
 
-    juce::Rectangle<int> detectionBlock, scanBlock, updateBlock;
+    juce::TextButton categoriesButton { juce::String::fromUTF8 ("Mots-clés des catégories") };
+    juce::TextButton genresButton { juce::String::fromUTF8 ("Mots-clés des genres") };
+    juce::TextButton reloadButton { "Recharger" };
+
+    juce::Rectangle<int> detectionBlock, sortBlock, scanBlock, updateBlock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SettingsPage)
 };

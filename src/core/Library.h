@@ -4,7 +4,7 @@
 #include <map>
 
 // Ce qui est gardé sur le disque entre deux ouvertures du plugin, en JSON lisible :
-// settings.json (dossiers suivis, réglages, décisions sur les groupes) et
+// settings.json (dossiers suivis, réglages, décisions sur les groupes et le tri) et
 // cache.json (le résumé de chaque fichier déjà analysé).
 namespace dko
 {
@@ -15,6 +15,9 @@ struct Settings
     bool reduceAnimations = false;
     juce::int64 lastScan = 0;          // millisecondes depuis 1970, 0 = jamais
     std::map<juce::String, juce::String> decisions;   // clé de groupe → "keep:<chemin>" ou "both"
+    std::map<juce::String, juce::String> categories;  // chemin d'un son → catégorie choisie ou validée à la main
+    std::map<juce::String, juce::String> kitGenres;   // dossier d'un kit → genre choisi à la main
+    juce::String outputFolder;                        // dernier dossier de bibliothèque propre
 };
 
 namespace Library
@@ -27,6 +30,10 @@ namespace Library
 
     std::vector<SoundInfo> loadCache (const juce::File& folder);
     bool saveCache (const juce::File& folder, const std::vector<SoundInfo>&);
+
+    // Outils partagés : écriture sans risque de fichier à moitié écrit, lecture JSON.
+    bool writeAtomically (const juce::File& target, const juce::String& text);
+    juce::var parseFile (const juce::File&);
 
     juce::var toVar (const SoundInfo&);
     SoundInfo fromVar (const juce::var&);

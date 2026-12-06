@@ -1,8 +1,9 @@
-// Tests automatiques du moteur (empreintes, doublons, cache, scan).
+// Tests automatiques du moteur (empreintes, doublons, cache, scan, tri, bibliothèque propre).
 // Lancés par GitHub à chaque modification, sur Mac et sur Windows.
 // Les sons de test sont générés à la volée : aucun fichier audio dans le dépôt.
 
-#include "../src/core/Scanner.h"
+#include "../src/core/LibraryBuilder.h"
+#include "../src/core/Classifier.h"
 
 using namespace dko;
 
@@ -42,6 +43,27 @@ namespace
             const auto t = i / sampleRate;
             const auto v = (float) ((0.6 * (random.nextFloat() * 2.0f - 1.0f) + 0.4 * std::sin (juce::MathConstants<double>::twoPi * 190.0 * t))
                                     * std::exp (-t / 0.08)) * 0.8f;
+            b.setSample (0, i, v);
+            b.setSample (1, i, v);
+        }
+
+        return b;
+    }
+
+    // Charleston fermée : bruit filtré vers les aigus, très courte.
+    juce::AudioBuffer<float> makeHat (double sampleRate = rate)
+    {
+        const auto length = (int) (sampleRate * 0.12);
+        juce::AudioBuffer<float> b (2, length);
+        juce::Random random (7);
+        float previous = 0.0f;
+
+        for (int i = 0; i < length; ++i)
+        {
+            const auto t = i / sampleRate;
+            const auto noise = random.nextFloat() * 2.0f - 1.0f;
+            const auto v = (float) ((noise - previous) * 0.5 * std::exp (-t / 0.03));   // dérivée = passe-haut
+            previous = noise;
             b.setSample (0, i, v);
             b.setSample (1, i, v);
         }
@@ -141,7 +163,7 @@ public:
         expect (writeAudio (wav, kits.getChildFile ("Pack E/Other kick.wav"), otherKick, rate, 24));
         expect (writeAudio (wav, kits.getChildFile ("Pack F/Kick A.wav"), makeSnare(), rate, 16));
         expect (kits.getChildFile ("Pack F/broken.wav").replaceWithText ("ceci n'est pas un son"));
-        expect (kits.getChildFile ("Pack F/notes.txt").replaceWithText ("à ignorer"));
+        expect (kits.getChildFile ("Pack F/notes.txt").replaceWithText (juce::String::fromUTF8 ("à ignorer")));
 
         const auto before = hashFolder (kits);
 
@@ -221,6 +243,88 @@ public:
         beginTest (juce::String::fromUTF8 ("Le dossier d'origine n'est jamais modifié"));
         expectEquals (hashFolder (kits), before);
 
+        beginTest (juce::String::fromUTF8 ("Bibliothèque propre : un seul exemplaire de chaque son"));
+        {
+            int unverified = 0;
+            const auto selected = LibraryBuilder::selectSounds (*r, {}, &unverified);
+            expectEquals (unverified, (int) r->groups.size());
+
+            Classifier classifier;
+            std::vector<int> categories;
+            for (auto& s : r->sounds)
+                categories.push_back (classifier.suggest (s, kits.getFullPathName()).category);
+
+            // Une bibliothèque dans un dossier suivi est refusée.
+            expect (LibraryBuilder::plan (*r, selected, categories, kits.getChildFile ("Propre"), { kits.getFullPathName() }).problem.isNotEmpty());
+
+            const auto out = root.getChildFile (juce::String::fromUTF8 ("Bibliothèque propre"));
+            auto p = LibraryBuilder::plan (*r, selected, categories, out, { kits.getFullPathName() });
+            expect (p.problem.isEmpty(), p.problem);
+            // Le kick (9 copies en tout : exactes et quasi), l'autre kick, la caisse claire nommée « Kick A ».
+            expectEquals ((int) p.toCopy.size(), 3);
+            expectEquals (p.duplicatesLeftOut, 6);
+            expectEquals (p.unreadable, 1);
+
+            auto entry = LibraryBuilder::run (*r, p, out);
+            expectEquals (entry.files.size(), 3);
+            // Conseillé pour le kick : le WAV 24 bits en 48 kHz (meilleure qualité), copié à l'identique.
+            expect (out.getChildFile ("Kick/Kick 48k.wav").existsAsFile());
+            expect (out.getChildFile ("Kick/Kick A.wav").existsAsFile());   // la caisse claire nommée « Kick A »
+            expect (! out.getChildFile ("Kick/Kick 48k.wav.dko-tmp").exists());
+
+            juce::MemoryBlock original, copy;
+            kits.getChildFile ("Pack E/Kick 48k.wav").loadFileAsData (original);
+            out.getChildFile ("Kick/Kick 48k.wav").loadFileAsData (copy);
+            expect (original == copy);
+
+            beginTest (juce::String::fromUTF8 ("Bibliothèque propre : recréer n'ajoute que les sons manquants"));
+            auto again = LibraryBuilder::plan (*r, selected, categories, out, { kits.getFullPathName() });
+            expectEquals ((int) again.toCopy.size(), 0);
+            expectEquals (again.alreadyThere, 3);
+
+            beginTest (juce::String::fromUTF8 ("Bibliothèque propre : décisions de l'utilisateur"));
+            std::map<juce::String, juce::String> decisions;
+            for (auto& g : r->groups)
+                if (g.type == GroupType::near)
+                    decisions[g.key] = "both";   // « en fait des sons différents »
+            const auto keepAllNear = LibraryBuilder::selectSounds (*r, decisions);
+            expectEquals ((int) std::count (keepAllNear.begin(), keepAllNear.end(), true), 7);
+
+            decisions.clear();
+            for (auto& g : r->groups)
+                if (g.type == GroupType::near)
+                    decisions[g.key] = "keep:" + kits.getChildFile ("Pack C/Kick A.flac").getFullPathName();
+            const auto keepFlac = LibraryBuilder::selectSounds (*r, decisions);
+            expect (keepFlac[(size_t) indexOf ("Pack C/Kick A.flac")]);
+            expect (! keepFlac[(size_t) indexOf ("Pack E/Kick 48k.wav")]);
+            expectEquals ((int) std::count (keepFlac.begin(), keepFlac.end(), true), 3);
+
+            // Garder « Kick A.wav » : même nom que la caisse claire dans Kick/, d'où le suffixe _2.
+            for (auto& [key, value] : decisions)
+                value = "keep:" + kits.getChildFile ("Pack A/Kick A.wav").getFullPathName();
+            const auto keepA = LibraryBuilder::selectSounds (*r, decisions);
+            const auto other = root.getChildFile ("Autre sortie");
+            auto collide = LibraryBuilder::plan (*r, keepA, categories, other, { kits.getFullPathName() });
+            juce::StringArray destinations;
+            for (auto& item : collide.toCopy)
+                destinations.add (item.destination);
+            expect (destinations.contains ("Kick/Kick A.wav") && destinations.contains ("Kick/Kick A_2.wav"),
+                    destinations.joinIntoString (", "));
+
+            beginTest (juce::String::fromUTF8 ("Journal : annuler supprime exactement les fichiers copiés"));
+            const auto data2 = root.getChildFile ("Data2");
+            expect (LibraryBuilder::saveJournal (data2, { entry }));
+            auto journal = LibraryBuilder::loadJournal (data2);
+            expectEquals ((int) journal.size(), 1);
+            expectEquals (journal[0].files.size(), 3);
+
+            juce::String error;
+            expect (LibraryBuilder::undo (journal[0], error), error);
+            expect (journal[0].undone);
+            expect (! out.exists(), juce::String::fromUTF8 ("le dossier vidé est retiré"));
+            expectEquals (hashFolder (kits), before);
+        }
+
         beginTest (juce::String::fromUTF8 ("Cache : enregistrement et relecture identiques"));
         expect (Library::saveCache (data, engine.getCache()));
         const auto reloaded = Library::loadCache (data);
@@ -259,7 +363,7 @@ public:
         }
 
         beginTest (juce::String::fromUTF8 ("Dossier introuvable : signalé, cache conservé"));
-        auto missing = engine.scan ({ kits.getFullPathName(), root.getChildFile ("Disque débranché").getFullPathName() }, 90.0f, {});
+        auto missing = engine.scan ({ kits.getFullPathName(), root.getChildFile (juce::String::fromUTF8 ("Disque débranché")).getFullPathName() }, 90.0f, {});
         expect (missing != nullptr && missing->missingFolders.size() == 1);
 
         beginTest (juce::String::fromUTF8 ("Réglages : enregistrement et relecture"));
@@ -277,7 +381,81 @@ public:
     }
 };
 
+
+//==============================================================================
+class SortTests final : public juce::UnitTest
+{
+public:
+    SortTests() : juce::UnitTest ("Tri", "dko") {}
+
+    static SoundInfo named (const juce::String& path)
+    {
+        SoundInfo s;
+        s.path = path;
+        return s;
+    }
+
+    void runTest() override
+    {
+        Classifier c;
+        const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("Kits").getFullPathName();
+        const auto at = [&] (const char* rel) { return named (root + juce::File::getSeparatorString() + juce::String::fromUTF8 (rel).replaceCharacter ('/', juce::File::getSeparatorChar())); };
+
+        beginTest (juce::String::fromUTF8 ("Découpage des noms"));
+        expectEquals (Classifier::tokenise ("Big_KickHard02.wav").joinIntoString (" "), juce::String ("big kick hard 02 wav"));
+        expectEquals (Classifier::tokenise ("OpenHH-3").joinIntoString (" "), juce::String ("open hh 3"));
+
+        beginTest (juce::String::fromUTF8 ("Catégorie par le nom"));
+        expectEquals (c.suggest (at ("Pack/BD_Punchy.wav"), root).category, (int) Category::kick);
+        expectEquals (c.suggest (at ("Pack/Kicks 01.wav"), root).category, (int) Category::kick);
+        expectEquals (c.suggest (at ("Pack/Snare Tight.wav"), root).category, (int) Category::snare);
+        expectEquals (c.suggest (at ("Pack/Closed Hat 3.wav"), root).category, (int) Category::closedHat);
+        expectEquals (c.suggest (at ("Pack/Open Hat 3.wav"), root).category, (int) Category::openHat);
+        expectEquals (c.suggest (at ("Pack/OpenHH.wav"), root).category, (int) Category::openHat);
+        expectEquals (c.suggest (at ("Pack/Crash.aif"), root).category, (int) Category::cymbal);
+        expectEquals (c.suggest (at ("Pack/808 Long.wav"), root).category, (int) Category::bass808);
+        expectEquals (c.suggest (at ("Pack/Shaker.wav"), root).category, (int) Category::perc);
+        expectEquals (c.suggest (at ("Pack/Vox Hey.wav"), root).category, (int) Category::vocal);
+        expect (c.suggest (at ("Pack/BD_Punchy.wav"), root).sure);
+
+        beginTest (juce::String::fromUTF8 ("Catégorie par le dossier, ambiguïtés"));
+        const auto inFolder = c.suggest (at ("Trap Kit/Snares/Thing 01.wav"), root);
+        expectEquals (inFolder.category, (int) Category::snare);
+        expect (inFolder.source == Suggestion::Source::folder);
+        expect (! c.suggest (at ("Pack/Kick Clap Combo.wav"), root).sure, juce::String::fromUTF8 ("deux catégories : à vérifier"));
+        expectEquals (c.suggest (at ("Pack/Thing.wav"), root).category, (int) Category::unsorted);
+
+        beginTest (juce::String::fromUTF8 ("Mots-clés modifiés par l'utilisateur"));
+        Classifier custom;
+        custom.setCategoryKeywords ("Kick: boum\nInconnue: truc\n");
+        expectEquals (custom.suggest (at ("Pack/Gros Boum.wav"), root).category, (int) Category::kick);
+        expectEquals (custom.suggest (at ("Pack/Kick.wav"), root).category, (int) Category::unsorted);
+
+        beginTest ("Genre par le dossier du kit");
+        expectEquals (c.suggestGenre (at ("Dark Trap Kit Vol 2/Kicks/k.wav").path, root), juce::String ("Trap"));
+        expectEquals (c.suggestGenre (at ("LoFi Dreams/Snare.wav").path, root), juce::String ("Lo-Fi"));
+        expectEquals (c.suggestGenre (at ("Pack/Kick.wav").path, root), juce::String());
+
+        beginTest (juce::String::fromUTF8 ("Catégorie par le son (à vérifier)"));
+        const auto analyse = [] (const juce::AudioBuffer<float>& b)
+        {
+            SoundInfo s;
+            s.readable = true;
+            Fingerprint::analyseSamples (b.getReadPointer (0), b.getNumSamples(), rate, s);
+            return s;
+        };
+
+        const auto kick = c.suggest (analyse (makeKick (50.0f, 0.15f)));
+        expectEquals (kick.category, (int) Category::kick);
+        expect (kick.source == Suggestion::Source::sound && ! kick.sure);
+        expectEquals (c.suggest (analyse (makeSnare())).category, (int) Category::snare);
+        const auto hat = analyse (makeHat());
+        expectEquals (c.suggest (hat).category, (int) Category::closedHat);
+    }
+};
+
 static NameTests nameTests;
+static SortTests sortTests;
 static DetectionTests detectionTests;
 
 // Écrit tout sur la sortie standard : visible dans les journaux de GitHub sur tous les systèmes

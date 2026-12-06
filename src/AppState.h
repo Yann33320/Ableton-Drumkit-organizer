@@ -1,7 +1,8 @@
 #pragma once
 
 #include <juce_events/juce_events.h>
-#include "core/Scanner.h"
+#include "core/LibraryBuilder.h"
+#include "core/Classifier.h"
 #include "PreviewPlayer.h"
 
 // Un son chargé pour l'affichage et l'écoute : l'audio, et le résumé de sa forme d'onde.
@@ -54,6 +55,35 @@ public:
     void resetDecision (const dko::DuplicateGroup&);
     int countToCheck() const;
 
+    // Tri : catégorie de chaque son (choix manuel, sinon suggestion) et genre de chaque kit.
+    // Les indices sont ceux de getResults()->sounds.
+    int categoryOf (int sound) const;
+    bool isSure (int sound) const;                                 // faux : « à vérifier »
+    dko::Suggestion::Source sourceOf (int sound) const;
+    bool isInLibrary (int sound) const;                            // l'exemplaire gardé (pas un doublon écarté)
+    juce::String kitOf (int sound) const;                          // dossier du kit (premier niveau sous le dossier suivi)
+    juce::String genreOfKit (const juce::String& kit) const;
+    bool isGenreManual (const juce::String& kit) const;
+    int countUnsureInLibrary() const;
+    void setCategory (const std::vector<int>& sounds, int category);   // aussi « valider » une suggestion
+    void setKitGenre (const juce::String& kit, const juce::String& genre);
+    juce::StringArray genreNames() const                          { return classifier.genreNames(); }
+    juce::File keywordsFile (bool genres) const;
+    void reloadKeywords();
+
+    // Bibliothèque propre et Journal
+    std::function<void()> onCreateLibraryRequested;                // ouvre la fenêtre de création
+    void requestCreateLibrary()                                    { if (onCreateLibraryRequested) onCreateLibraryRequested(); }
+    dko::LibraryPlan planLibrary (const juce::File& output) const;
+    void setOutputFolder (const juce::File&);
+    bool startLibrary (const juce::File& output);
+    void stopLibrary()                                             { buildStop.store (true); }
+    bool isBuilding() const                                        { return building.load(); }
+    const dko::LibraryBuilder::Progress& getBuildProgress() const  { return buildProgress; }
+    const dko::JournalEntry* lastBuild() const                     { return lastBuildId.isEmpty() ? nullptr : findEntry (lastBuildId); }
+    const std::vector<dko::JournalEntry>& getJournal() const      { return journal; }
+    bool undo (const juce::String& entryId, juce::String& error);
+
     // Écoute et formes d'onde
     using ClipCallback = std::function<void (std::shared_ptr<const AudioClip>)>;
     void loadClip (const juce::String& path, ClipCallback);
@@ -64,6 +94,10 @@ public:
 private:
     void saveSettings();
     void startJob (dko::Scanner::Job);
+    void updateSort();          // après un scan ou un changement de mots-clés
+    void updateSelection();     // après une décision dans Doublons
+    juce::String rootOf (const juce::String& path) const;
+    const dko::JournalEntry* findEntry (const juce::String& id) const;
 
     PreviewPlayer& player;
     juce::File dataFolder;
@@ -71,6 +105,18 @@ private:
     dko::Scanner scanner;
     std::shared_ptr<const dko::ScanResults> results;
     dko::ChangeReport changes;
+
+    dko::Classifier classifier;
+    std::vector<dko::Suggestion> suggestions;
+    std::vector<juce::String> kits;
+    std::map<juce::String, juce::String> suggestedGenres;     // kit → genre suggéré
+    std::vector<bool> selected;
+
+    std::vector<dko::JournalEntry> journal;
+    juce::String lastBuildId;
+    std::atomic<bool> building { false }, buildStop { false };
+    dko::LibraryBuilder::Progress buildProgress;
+    juce::ThreadPool builder { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer copie").withNumberOfThreads (1) };
 
     juce::ThreadPool clipLoader { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer audio").withNumberOfThreads (1) };
     std::map<juce::String, std::shared_ptr<const AudioClip>> clips;

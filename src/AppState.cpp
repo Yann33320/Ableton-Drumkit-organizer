@@ -9,10 +9,13 @@ AppState::AppState (PreviewPlayer& p)
       scanner (dataFolder)
 {
     formats.registerBasicFormats();
+    classifier.loadFrom (dataFolder);
+    journal = LibraryBuilder::loadJournal (dataFolder);
 
     scanner.onResults = [this] (std::shared_ptr<const ScanResults> r)
     {
         results = std::move (r);
+        updateSort();
 
         if (! results->fromCache)
         {
@@ -32,6 +35,8 @@ AppState::AppState (PreviewPlayer& p)
 
 AppState::~AppState()
 {
+    buildStop.store (true);
+    builder.removeAllJobs (true, 10000);
     alive->store (false);
     player.stop();
     clipLoader.removeAllJobs (true, 5000);
@@ -124,6 +129,7 @@ void AppState::keep (const DuplicateGroup& g, const juce::String& path)
 {
     settings.decisions[g.key] = "keep:" + path;
     saveSettings();
+    updateSelection();
     sendChangeMessage();
 }
 
@@ -131,6 +137,7 @@ void AppState::keepAll (const DuplicateGroup& g)
 {
     settings.decisions[g.key] = "both";
     saveSettings();
+    updateSelection();
     sendChangeMessage();
 }
 
@@ -138,6 +145,7 @@ void AppState::resetDecision (const DuplicateGroup& g)
 {
     settings.decisions.erase (g.key);
     saveSettings();
+    updateSelection();
     sendChangeMessage();
 }
 
@@ -230,4 +238,249 @@ void AppState::play (const std::shared_ptr<const AudioClip>& clip, double startS
 void AppState::stop()
 {
     player.stop();
+}
+
+//==============================================================================
+// Tri
+
+juce::String AppState::rootOf (const juce::String& path) const
+{
+    const juce::File f (path);
+    for (auto& folder : settings.folders)
+        if (f.isAChildOf (juce::File (folder)))
+            return folder;
+    return {};
+}
+
+void AppState::updateSort()
+{
+    suggestions.clear();
+    kits.clear();
+    suggestedGenres.clear();
+
+    if (results != nullptr)
+    {
+        suggestions.reserve (results->sounds.size());
+        kits.reserve (results->sounds.size());
+
+        for (auto& s : results->sounds)
+        {
+            const auto root = rootOf (s.path);
+            suggestions.push_back (classifier.suggest (s, root));
+
+            // Le kit : premier dossier sous le dossier suivi (ou le dossier suivi lui-même).
+            auto kit = s.getFile().getParentDirectory();
+            if (root.isNotEmpty())
+                while (kit.getParentDirectory() != juce::File (root) && kit.getFullPathName() != root && kit.isAChildOf (juce::File (root)))
+                    kit = kit.getParentDirectory();
+
+            const auto kitPath = kit.getFullPathName();
+            kits.push_back (kitPath);
+
+            if (suggestedGenres.count (kitPath) == 0)
+                suggestedGenres[kitPath] = classifier.suggestGenre (s.path, root);
+            else if (suggestedGenres[kitPath].isEmpty())
+                suggestedGenres[kitPath] = classifier.suggestGenre (s.path, root);
+        }
+    }
+
+    updateSelection();
+}
+
+void AppState::updateSelection()
+{
+    selected = results != nullptr ? LibraryBuilder::selectSounds (*results, settings.decisions) : std::vector<bool>();
+}
+
+int AppState::categoryOf (int i) const
+{
+    if (results == nullptr || ! juce::isPositiveAndBelow (i, (int) suggestions.size()))
+        return Category::unsorted;
+
+    if (auto it = settings.categories.find (results->sounds[(size_t) i].path); it != settings.categories.end())
+        if (const auto id = Category::fromName (it->second); id >= 0)
+            return id;
+
+    return suggestions[(size_t) i].category;
+}
+
+bool AppState::isSure (int i) const
+{
+    if (results == nullptr || ! juce::isPositiveAndBelow (i, (int) suggestions.size()))
+        return false;
+
+    return settings.categories.count (results->sounds[(size_t) i].path) > 0 || suggestions[(size_t) i].sure;
+}
+
+Suggestion::Source AppState::sourceOf (int i) const
+{
+    if (results == nullptr || ! juce::isPositiveAndBelow (i, (int) suggestions.size()))
+        return Suggestion::Source::none;
+
+    if (settings.categories.count (results->sounds[(size_t) i].path) > 0)
+        return Suggestion::Source::manual;
+
+    return suggestions[(size_t) i].source;
+}
+
+bool AppState::isInLibrary (int i) const
+{
+    return juce::isPositiveAndBelow (i, (int) selected.size()) && selected[(size_t) i];
+}
+
+juce::String AppState::kitOf (int i) const
+{
+    return juce::isPositiveAndBelow (i, (int) kits.size()) ? kits[(size_t) i] : juce::String();
+}
+
+juce::String AppState::genreOfKit (const juce::String& kit) const
+{
+    if (auto it = settings.kitGenres.find (kit); it != settings.kitGenres.end())
+        return it->second;
+    if (auto it = suggestedGenres.find (kit); it != suggestedGenres.end())
+        return it->second;
+    return {};
+}
+
+bool AppState::isGenreManual (const juce::String& kit) const
+{
+    return settings.kitGenres.count (kit) > 0;
+}
+
+int AppState::countUnsureInLibrary() const
+{
+    int n = 0;
+    for (int i = 0; i < (int) selected.size(); ++i)
+        if (selected[(size_t) i] && ! isSure (i))
+            ++n;
+    return n;
+}
+
+void AppState::setCategory (const std::vector<int>& sounds, int category)
+{
+    if (results == nullptr)
+        return;
+
+    for (auto i : sounds)
+        if (juce::isPositiveAndBelow (i, (int) results->sounds.size()))
+            settings.categories[results->sounds[(size_t) i].path] = Category::name (category);
+
+    saveSettings();
+    sendChangeMessage();
+}
+
+void AppState::setKitGenre (const juce::String& kit, const juce::String& genre)
+{
+    if (genre.isEmpty())
+        settings.kitGenres.erase (kit);
+    else
+        settings.kitGenres[kit] = genre;
+
+    saveSettings();
+    sendChangeMessage();
+}
+
+juce::File AppState::keywordsFile (bool genres) const
+{
+    return dataFolder.getChildFile (genres ? "genres.txt" : "categories.txt");
+}
+
+void AppState::reloadKeywords()
+{
+    classifier.loadFrom (dataFolder);
+    updateSort();
+    sendChangeMessage();
+}
+
+//==============================================================================
+// Bibliothèque propre et Journal
+
+LibraryPlan AppState::planLibrary (const juce::File& output) const
+{
+    if (results == nullptr)
+        return {};
+
+    std::vector<int> categories;
+    categories.reserve (results->sounds.size());
+    for (int i = 0; i < (int) results->sounds.size(); ++i)
+        categories.push_back (categoryOf (i));
+
+    auto plan = LibraryBuilder::plan (*results, selected, categories, output, settings.folders);
+    LibraryBuilder::selectSounds (*results, settings.decisions, &plan.unverifiedGroups);
+    return plan;
+}
+
+void AppState::setOutputFolder (const juce::File& f)
+{
+    settings.outputFolder = f.getFullPathName();
+    saveSettings();
+    sendChangeMessage();
+}
+
+bool AppState::startLibrary (const juce::File& output)
+{
+    if (building.load() || results == nullptr || scanner.isBusy())
+        return false;
+
+    auto plan = std::make_shared<LibraryPlan> (planLibrary (output));
+    if (plan->problem.isNotEmpty())
+        return false;
+
+    setOutputFolder (output);
+    building.store (true);
+    buildStop.store (false);
+    buildProgress.done = 0;
+    buildProgress.total = (int) plan->toCopy.size();
+    sendChangeMessage();
+
+    builder.addJob ([this, plan, output, r = results, flag = alive]
+    {
+        auto entry = LibraryBuilder::run (*r, *plan, output, [this] { return buildStop.load(); }, &buildProgress);
+
+        juce::MessageManager::callAsync ([this, entry, flag]
+        {
+            if (! flag->load())
+                return;
+
+            if (! entry.files.isEmpty() || entry.interrupted)
+            {
+                journal.insert (journal.begin(), entry);
+                LibraryBuilder::saveJournal (dataFolder, journal);
+            }
+
+            lastBuildId = entry.id;
+            if (entry.files.isEmpty() && ! entry.interrupted)
+                lastBuildId.clear();
+
+            building.store (false);
+            sendChangeMessage();
+        });
+    });
+
+    return true;
+}
+
+const JournalEntry* AppState::findEntry (const juce::String& id) const
+{
+    for (auto& e : journal)
+        if (e.id == id)
+            return &e;
+    return nullptr;
+}
+
+bool AppState::undo (const juce::String& id, juce::String& error)
+{
+    for (auto& e : journal)
+    {
+        if (e.id != id || e.undone)
+            continue;
+
+        const auto ok = LibraryBuilder::undo (e, error);
+        LibraryBuilder::saveJournal (dataFolder, journal);
+        sendChangeMessage();
+        return ok;
+    }
+
+    error = juce::String::fromUTF8 ("Création introuvable dans le journal.");
+    return false;
 }

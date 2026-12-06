@@ -5,28 +5,28 @@ namespace dko::Library
 namespace
 {
     constexpr int cacheVersion = 1;   // à augmenter si le calcul des empreintes change
+}
 
-    bool writeAtomically (const juce::File& target, const juce::String& text)
-    {
-        if (! target.getParentDirectory().createDirectory())
-            return false;
+bool writeAtomically (const juce::File& target, const juce::String& text)
+{
+    if (! target.getParentDirectory().createDirectory())
+        return false;
 
-        // Écrit dans un fichier temporaire puis le renomme : jamais de fichier à moitié écrit.
-        juce::TemporaryFile temp (target);
+    // Écrit dans un fichier temporaire puis le renomme : jamais de fichier à moitié écrit.
+    juce::TemporaryFile temp (target);
 
-        if (! temp.getFile().replaceWithText (text, false, false, "\n"))
-            return false;
+    if (! temp.getFile().replaceWithText (text, false, false, "\n"))
+        return false;
 
-        return temp.overwriteTargetFileWithTemporary();
-    }
+    return temp.overwriteTargetFileWithTemporary();
+}
 
-    juce::var parseFile (const juce::File& f)
-    {
-        if (! f.existsAsFile())
-            return {};
+juce::var parseFile (const juce::File& f)
+{
+    if (! f.existsAsFile())
+        return {};
 
-        return juce::JSON::parse (f.loadFileAsString());
-    }
+    return juce::JSON::parse (f.loadFileAsString());
 }
 
 juce::File defaultDataFolder()
@@ -55,6 +55,15 @@ Settings loadSettings (const juce::File& folder)
         for (auto& p : d->getProperties())
             s.decisions[p.name.toString()] = p.value.toString();
 
+    if (auto* c = json.getProperty ("categories", {}).getDynamicObject())
+        for (auto& p : c->getProperties())
+            s.categories[p.name.toString()] = p.value.toString();
+
+    if (auto* c = json.getProperty ("kitGenres", {}).getDynamicObject())
+        for (auto& p : c->getProperties())
+            s.kitGenres[p.name.toString()] = p.value.toString();
+
+    s.outputFolder = json.getProperty ("outputFolder", {}).toString();
     return s;
 }
 
@@ -74,6 +83,17 @@ bool saveSettings (const juce::File& folder, const Settings& s)
     root->setProperty ("reduceAnimations", s.reduceAnimations);
     root->setProperty ("lastScan", s.lastScan);
     root->setProperty ("decisions", juce::var (decisions));
+
+    auto* categories = new juce::DynamicObject();
+    for (auto& [path, category] : s.categories)
+        categories->setProperty (path, category);
+    root->setProperty ("categories", juce::var (categories));
+
+    auto* kitGenres = new juce::DynamicObject();
+    for (auto& [kit, genre] : s.kitGenres)
+        kitGenres->setProperty (kit, genre);
+    root->setProperty ("kitGenres", juce::var (kitGenres));
+    root->setProperty ("outputFolder", s.outputFolder);
 
     return writeAtomically (folder.getChildFile ("settings.json"), juce::JSON::toString (juce::var (root)));
 }

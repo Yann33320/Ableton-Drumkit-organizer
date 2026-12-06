@@ -15,7 +15,7 @@ namespace
         g.drawText (title, inner.removeFromTop (20), juce::Justification::centredLeft);
         g.setColour (theme::textDim);
         g.setFont (theme::body (12.0f));
-        g.drawFittedText (text, inner.removeFromTop (34), juce::Justification::topLeft, 2);
+        g.drawFittedText (text, inner.removeFromTop (34), juce::Justification::topLeft, 2, 1.0f);
     }
 }
 
@@ -33,6 +33,15 @@ SettingsPage::SettingsPage (AppState& s) : state (s)
 
     fullScanButton.onClick = [this] { state.fullScan(); };
     addAndMakeVisible (fullScanButton);
+
+    categoriesButton.setTooltip (juce::String::fromUTF8 ("Ouvre le fichier texte des catégories (une ligne par catégorie)"));
+    genresButton.setTooltip (juce::String::fromUTF8 ("Ouvre le fichier texte des genres (une ligne par genre)"));
+    reloadButton.setTooltip (juce::String::fromUTF8 ("Relit les deux fichiers et refait les suggestions du Tri"));
+    categoriesButton.onClick = [this] { state.keywordsFile (false).startAsProcess(); };
+    genresButton.onClick = [this] { state.keywordsFile (true).startAsProcess(); };
+    reloadButton.onClick = [this] { state.reloadKeywords(); };
+    for (auto* b : { &categoriesButton, &genresButton, &reloadButton })
+        addAndMakeVisible (b);
 
     updateText = "v" + juce::String (JucePlugin_VersionString);
     updateButton.onClick = [this]
@@ -89,19 +98,36 @@ void SettingsPage::showUpdateStatus (const UpdateChecker::Status& s)
 
 void SettingsPage::resized()
 {
-    auto r = getLocalBounds().reduced (24).withWidth (juce::jmin (680, getWidth() - 48));
+    // Deux colonnes si la fenêtre est assez large, sinon une seule.
+    auto r = getLocalBounds().reduced (24);
+    const auto twoColumns = r.getWidth() >= 900;
+    auto left = twoColumns ? r.removeFromLeft ((r.getWidth() - 16) / 2) : r.withWidth (juce::jmin (680, r.getWidth()));
+    if (twoColumns)
+        r.removeFromLeft (16);
+    auto right = twoColumns ? r : left;
 
-    detectionBlock = r.removeFromTop (150);
-    r.removeFromTop (14);
-    scanBlock = r.removeFromTop (110);
-    r.removeFromTop (14);
-    updateBlock = r.removeFromTop (110);
+    detectionBlock = left.removeFromTop (140);
+    left.removeFromTop (14);
+    sortBlock = left.removeFromTop (120);
+    left.removeFromTop (14);
+    if (! twoColumns)
+        right = left;
+    scanBlock = right.removeFromTop (110);
+    right.removeFromTop (14);
+    updateBlock = right.removeFromTop (110);
 
-    auto d = detectionBlock.reduced (18, 14).withTrimmedTop (60);
+    auto d = detectionBlock.reduced (18, 14).withTrimmedTop (56);
     auto sliderRow = d.removeFromTop (30);
     sliderRow.removeFromRight (70);
     threshold.setBounds (sliderRow);
     reduceAnimations.setBounds (d.removeFromTop (30).withWidth (260));
+
+    auto sortButtons = sortBlock.reduced (18, 14).removeFromBottom (32);
+    categoriesButton.setBounds (sortButtons.removeFromLeft (190));
+    sortButtons.removeFromLeft (8);
+    genresButton.setBounds (sortButtons.removeFromLeft (170));
+    sortButtons.removeFromLeft (8);
+    reloadButton.setBounds (sortButtons.removeFromLeft (100));
 
     fullScanButton.setBounds (scanBlock.reduced (18, 14).removeFromBottom (32).withWidth (220));
     updateButton.setBounds (updateBlock.reduced (18, 14).removeFromBottom (32).withWidth (220));
@@ -116,6 +142,10 @@ void SettingsPage::paint (juce::Graphics& g)
     g.setColour (theme::lime);
     g.setFont (theme::mono (15.0f));
     g.drawText (juce::String ((int) threshold.getValue()) + " %", value, juce::Justification::centredLeft);
+
+    drawBlock (g, sortBlock, "Tri",
+               juce::String::fromUTF8 ("Les catégories et les genres sont devinés grâce à des mots-clés, dans deux fichiers texte modifiables. "
+                                       "Après modification, cliquez sur Recharger."));
 
     drawBlock (g, scanBlock, "Scan complet",
                juce::String::fromUTF8 ("Oublie le cache et réanalyse tous les fichiers. Utile seulement si un résultat semble faux ; "

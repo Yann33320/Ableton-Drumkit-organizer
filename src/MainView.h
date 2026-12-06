@@ -5,6 +5,9 @@
 #include "ui/LibraryPage.h"
 #include "ui/DuplicatesPage.h"
 #include "ui/SettingsPage.h"
+#include "ui/SortPage.h"
+#include "ui/JournalPage.h"
+#include "ui/CreateLibraryPanel.h"
 
 class PluginProcessor;
 
@@ -34,14 +37,6 @@ private:
         Page page;
     };
 
-    // Page pas encore développée : un pad vide et ce qui arrive.
-    struct ComingSoon final : public juce::Component
-    {
-        ComingSoon (juce::String t, juce::String x) : title (std::move (t)), text (std::move (x)) {}
-        void paint (juce::Graphics&) override;
-        juce::String title, text;
-    };
-
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void showPage (Page);
@@ -57,8 +52,10 @@ private:
 
     LibraryPage libraryPage;
     DuplicatesPage duplicatesPage;
-    ComingSoon sortPage, journalPage;
+    SortPage sortPage;
+    JournalPage journalPage;
     SettingsPage settingsPage;
+    CreateLibraryPanel createPanel;
     juce::TooltipWindow tooltips { this, 600 };
 
     juce::Rectangle<int> sidebar, header, banner, content;

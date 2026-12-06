@@ -280,10 +280,16 @@ public:
 static NameTests nameTests;
 static DetectionTests detectionTests;
 
+// Écrit tout sur la sortie standard : visible dans les journaux de GitHub sur tous les systèmes
+// (sous Windows, le journal JUCE par défaut part dans le débogueur, invisible en CI).
+struct ConsoleRunner final : public juce::UnitTestRunner
+{
+    void logMessage (const juce::String& message) override   { std::cout << message.toStdString() << std::endl; }
+};
+
 int main()
 {
-    juce::ScopedJuceInitialiser_GUI init;   // nécessaire pour certains décodeurs
-    juce::UnitTestRunner runner;
+    ConsoleRunner runner;
     runner.setAssertOnFailure (false);
     runner.runTestsInCategory ("dko");
 

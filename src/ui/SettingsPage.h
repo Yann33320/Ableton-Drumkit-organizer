@@ -17,6 +17,7 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void showUpdateStatus (const UpdateChecker::Status&);
+    void confirmInstall();
 
     AppState& state;
     juce::Slider threshold { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
@@ -26,6 +27,7 @@ private:
     juce::String updateText;
     UpdateChecker updateChecker;
     juce::File downloadedUpdate;
+    juce::String downloadedVersion;
 
     juce::TextButton categoriesButton { juce::String::fromUTF8 ("Mots-clés des catégories") };
     juce::TextButton genresButton { juce::String::fromUTF8 ("Mots-clés des genres") };

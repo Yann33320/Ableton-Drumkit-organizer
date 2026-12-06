@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(DrumkitOrganizer VERSION 0.9.1)
+project(DrumkitOrganizer VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,8 @@ set(CORE_SOURCES
     src/core/Library.cpp
     src/core/Scanner.cpp
     src/core/Classifier.cpp
-    src/core/LibraryBuilder.cpp)
+    src/core/LibraryBuilder.cpp
+    src/SelfUpdate.cpp)
 
 set(CORE_DEFINITIONS
     JUCE_USE_MP3AUDIOFORMAT=1

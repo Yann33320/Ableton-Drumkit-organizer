@@ -1,6 +1,6 @@
 # Installer et tester Drumkit Organizer
 
-Version de test 0.9.1 : dossiers, scan, doublons, tri par catégorie et bibliothèque propre.
+Version 1.0.0 : dossiers, scan, doublons, tri par catégorie et bibliothèque propre.
 Le plugin ne modifie, ne déplace et ne supprime jamais vos fichiers d'origine : il les lit, et
 n'écrit que dans le nouveau dossier « bibliothèque propre » que vous choisissez.
 
@@ -90,9 +90,20 @@ Sur Mac, même commande `xattr -dr com.apple.quarantine` sur l'app si macOS la b
 
 ## Mettre à jour
 
+Depuis la version 1.0, le plugin se met à jour lui-même, après votre accord :
+
 1. Dans la fenêtre du plugin, page **Réglages**, cliquer sur **Vérifier les mises à jour**.
 2. Si une nouvelle version existe, le bouton devient **Télécharger vX.Y.Z** : cliquer dessus.
-   Le zip arrive dans le dossier **Téléchargements**, qui s'ouvre automatiquement.
-3. **Fermer Ableton**, dézipper, puis refaire l'installation (étape 2 ou 3 ci-dessus) en remplaçant
-   les anciens fichiers. Sur Mac, refaire aussi les deux commandes `xattr`.
-4. Rouvrir Ableton : le numéro de version en haut de la fenêtre doit avoir changé.
+   Le zip arrive dans le dossier **Téléchargements**.
+3. Le bouton devient **Installer la vX.Y.Z** : cliquer dessus, puis **Installer** pour confirmer.
+   - Windows : Windows demande une autorisation (le plugin est dans Program Files) : accepter.
+   - Mac : une fenêtre Terminal s'ouvre. Si le plugin est dans un dossier protégé, elle demande le
+     mot de passe de la session Mac.
+4. **Enregistrer le projet et fermer Ableton.** La fenêtre d'installation attend la fermeture,
+   remplace le plugin, puis affiche « Terminé ». Appuyer sur Entrée pour la fermer.
+5. Rouvrir Ableton : le numéro de version en haut de la fenêtre doit avoir changé.
+
+Vos sons, vos réglages, le cache et le Journal ne sont pas touchés. Si l'installation échoue,
+l'ancienne version reste en place et la fenêtre le dit : on peut alors installer à la main avec le
+zip (étape 2 ou 3 ci-dessus, en remplaçant les anciens fichiers ; sur Mac, refaire aussi les deux
+commandes `xattr`).

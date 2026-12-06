@@ -58,6 +58,7 @@ private:
         juce::Point<float> centre { 0.5f, 0.5f };
         juce::Image cache;
         bool cacheValid = false;
+        std::vector<std::pair<int, juce::Point<float>>> pads;   // « pads » nommés : centre de chaque catégorie (coordonnées carte)
 
         juce::Point<float> dragStartCentre;
         int downSound = -1;

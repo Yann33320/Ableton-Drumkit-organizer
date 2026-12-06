@@ -50,14 +50,14 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
 
     if (active)
     {
-        g.setColour (theme::lime.withAlpha (0.18f));
+        g.setColour (theme::accent.withAlpha (0.18f));
         g.drawRoundedRectangle (r.expanded (1.5f), theme::radius + 1.5f, 3.0f);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.drawRoundedRectangle (r, theme::radius, 1.5f);
     }
     else
     {
-        g.setColour (down ? theme::lime.withAlpha (0.5f) : theme::border);
+        g.setColour (down ? theme::accent.withAlpha (0.5f) : theme::border);
         g.drawRoundedRectangle (r.reduced (0.5f), theme::radius, 1.0f);
     }
 
@@ -67,12 +67,12 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
     g.drawText (getButtonText(), inner.removeFromTop (18.0f), juce::Justification::topLeft, true);
 
     g.setFont (theme::mono (juce::jlimit (16.0f, 26.0f, r.getHeight() * 0.28f)));
-    g.setColour (active ? theme::lime : (count > 0 ? theme::text : theme::textDim.withAlpha (0.6f)));
+    g.setColour (active ? theme::accent : (count > 0 ? theme::text : theme::textDim.withAlpha (0.6f)));
     g.drawText (juce::String (count), inner, juce::Justification::bottomLeft);
 
     // LED ambre : des sons à vérifier dans ce pad (« Non classé » tant qu'il n'est pas vide).
     const auto warn = owner.unsure[(size_t) category] > 0 || (category == Category::unsorted && count > 0);
-    theme::drawLed (g, { r.getRight() - 14.0f, r.getY() + 14.0f }, warn ? theme::amber : theme::lime, warn || count > 0, 7.0f);
+    theme::drawLed (g, { r.getRight() - 14.0f, r.getY() + 14.0f }, warn ? theme::amber : theme::accent, warn || count > 0, 7.0f);
 }
 
 //==============================================================================
@@ -340,7 +340,7 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
     {
         g.setColour (theme::raised);
         g.fillRoundedRectangle (r, theme::smallRadius);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRect (r.withWidth (2.0f).reduced (0.0f, 6.0f));
     }
 
@@ -351,7 +351,7 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
         auto play = juce::Rectangle<float> (14.0f, r.getCentreY() - 7.0f, 14.0f, 14.0f);
         juce::Path tri;
         tri.addTriangle (play.getX() + 2.0f, play.getY(), play.getX() + 2.0f, play.getBottom(), play.getRight(), play.getCentreY());
-        g.setColour (playing ? theme::lime : theme::textDim);
+        g.setColour (playing ? theme::accent : theme::textDim);
         g.fillPath (tri);
     }
 
@@ -360,11 +360,11 @@ void SortPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool 
               juce::String::fromUTF8 ("Changer ▾"), theme::text);
     if (! sure)
         drawChip (g, right.removeFromRight ((float) chipConfirm).withSizeKeepingCentre ((float) chipConfirm - 8.0f, 24.0f),
-                  juce::String::fromUTF8 ("✓ Valider"), theme::lime);
+                  juce::String::fromUTF8 ("✓ Valider"), theme::accent);
 
     auto text = r.withTrimmedLeft (40.0f);
     g.setFont (theme::bold (13.0f));
-    g.setColour (playing ? theme::lime : theme::text);
+    g.setColour (playing ? theme::accent : theme::text);
     g.drawText (s.getFile().getFileName(), text.removeFromTop (r.getHeight() * 0.55f).withTrimmedTop (3.0f), juce::Justification::bottomLeft, true);
 
     auto sub = text.withTrimmedTop (2.0f);
@@ -463,8 +463,7 @@ void SortPage::resized()
 
 void SortPage::paint (juce::Graphics& g)
 {
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (listPane.toFloat(), theme::radius);
+    theme::drawLine (g, listPane.toFloat(), true);
 
     auto head = listPane.reduced (18, 0).removeFromTop (50).toFloat();
     g.setColour (theme::text);

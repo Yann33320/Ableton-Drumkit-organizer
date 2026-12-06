@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(DrumkitOrganizer VERSION 1.9.0)
+project(DrumkitOrganizer VERSION 1.9.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,6 +67,7 @@ target_sources(DrumkitOrganizer
         src/MainView.cpp
         src/ui/Theme.cpp
         src/ui/WaveformView.cpp
+        src/ui/HomePage.cpp
         src/ui/LibraryPage.cpp
         src/ui/DuplicatesPage.cpp
         src/ui/SettingsPage.cpp

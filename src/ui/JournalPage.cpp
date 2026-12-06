@@ -54,10 +54,9 @@ void JournalPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bo
     const auto& e = journal[(size_t) row];
     auto r = juce::Rectangle<float> ((float) w, (float) h).reduced (0.0f, 3.0f);
 
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (r, theme::smallRadius);
+    theme::drawLine (g, r.withY (r.getBottom() + 2.0f));
 
-    const auto colour = e.undone ? theme::textDim : e.interrupted ? theme::amber : theme::lime;
+    const auto colour = e.undone ? theme::textDim : e.interrupted ? theme::amber : theme::accent;
     theme::drawLed (g, { 20.0f, r.getY() + 20.0f }, colour, ! e.undone);
 
     auto right = r.removeFromRight ((float) (undoWidth + openWidth + 16));

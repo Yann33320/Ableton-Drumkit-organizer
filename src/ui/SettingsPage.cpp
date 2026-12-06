@@ -5,10 +5,7 @@ namespace
 {
     void drawBlock (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, const juce::String& text)
     {
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (r.toFloat(), theme::radius);
-        g.setColour (theme::border);
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), theme::radius, 1.0f);
+        theme::drawLine (g, r.toFloat());
 
         auto inner = r.reduced (18, 14);
         g.setColour (theme::text);
@@ -177,7 +174,7 @@ void SettingsPage::paint (juce::Graphics& g)
                juce::String::fromUTF8 ("Seuil des quasi-doublons : plus il est haut, moins il y a d'alertes. 90 % par défaut."));
 
     auto value = threshold.getBounds().withX (threshold.getRight() + 12).withWidth (60);
-    g.setColour (theme::lime);
+    g.setColour (theme::accent);
     g.setFont (theme::mono (15.0f));
     g.drawText (juce::String ((int) threshold.getValue()) + " %", value, juce::Justification::centredLeft);
 

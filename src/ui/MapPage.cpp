@@ -33,10 +33,8 @@ void MapPage::Chip::paintButton (juce::Graphics& g, bool over, bool)
     const auto colour = theme::categoryColour (category);
     auto r = getLocalBounds().toFloat().reduced (0.5f);
 
-    g.setColour (on ? colour.withAlpha (over ? 0.16f : 0.1f) : (over ? theme::raised : theme::panel));
-    g.fillRoundedRectangle (r, theme::smallRadius);
-    g.setColour (on ? colour.withAlpha (0.55f) : theme::border);
-    g.drawRoundedRectangle (r, theme::smallRadius, 1.0f);
+    g.setColour (over ? theme::raised.brighter (0.08f) : theme::raised.withAlpha (on ? 1.0f : 0.5f));
+    g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
 
     theme::drawLed (g, { r.getX() + 12.0f, r.getCentreY() }, colour, on, 7.0f);
     g.setFont (theme::body (11.5f));
@@ -74,6 +72,8 @@ MapPage::MapPage (AppState& s) : state (s)
     }
 
     allChip.onClick = [this] { shownCategories.fill (true); updateFilters(); };
+    theme::makeChip (allChip);
+    allChip.setClickingTogglesState (false);
     addAndMakeVisible (allChip);
 
     genreFilter.setTextWhenNothingSelected ("Tous les genres");
@@ -354,10 +354,10 @@ void MapPage::resized()
     for (int i = 0; i < chips.size(); ++i)
         chips[i]->setBounds (f.getX() + 54 + (i % perRow) * (chipWidth + 5), f.getY() + (i / perRow) * (chipHeight + 5), chipWidth, chipHeight);
 
-    canvas.setBounds (r.reduced (12, 0).withTrimmedBottom (12));
+    canvas.setBounds (r.withTrimmedLeft (16).withTrimmedRight (24).withTrimmedBottom (18));
 
-    // Commandes de zoom posées sur la carte, en bas à droite.
-    auto z = canvas.getBounds().reduced (10).removeFromBottom (28);
+    // Commandes de zoom posées dans la barre de similarité, à droite.
+    auto z = canvas.getBounds().reduced (24, 18).removeFromBottom (54).reduced (14, 13);
     zoomFit.setBounds (z.removeFromRight (84));
     z.removeFromRight (4);
     zoomIn.setBounds (z.removeFromRight (30));
@@ -365,9 +365,9 @@ void MapPage::resized()
     zoomOut.setBounds (z.removeFromRight (30));
 
     auto s = side.reduced (18, 18);
-    info = s.removeFromTop (selected >= 0 ? 150 : 110);
+    info = s.removeFromTop (selected >= 0 ? 190 : 110);
     playButton.setVisible (selected >= 0);
-    playButton.setBounds (info.withTrimmedTop (info.getHeight() - 32).removeFromLeft (110));
+    playButton.setBounds (info.withTrimmedTop (info.getHeight() - 44).removeFromLeft (130));
     s.removeFromTop (14);
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
@@ -380,21 +380,18 @@ void MapPage::paint (juce::Graphics& g)
     g.setColour (theme::border);
     g.fillRect (filterBar.getX(), filterBar.getBottom() - 1, filterBar.getWidth(), 1);
 
-    // Panneau de droite.
-    g.setColour (theme::panel);
-    g.fillRect (side);
-    g.setColour (theme::border);
-    g.fillRect (side.getX(), side.getY(), 1, side.getHeight());
+    // Panneau de droite : posé sur le fond, séparé par une fine ligne.
+    theme::drawLine (g, side.toFloat(), true);
 
     auto in = info;
     if (selected >= 0 && results != nullptr)
     {
         const auto& s = results->sounds[(size_t) selected];
-        theme::drawLedLabel (g, (float) in.getX(), (float) in.getY() + 8.0f, colourOf (selected), Category::name (categories[(size_t) selected]));
-        in.removeFromTop (20);
+        theme::drawPill (g, (float) in.getX(), (float) in.getY() + 12.0f, colourOf (selected), Category::name (categories[(size_t) selected]));
+        in.removeFromTop (30);
         g.setColour (theme::text);
-        g.setFont (theme::title (18.0f));
-        g.drawFittedText (s.getName(), in.removeFromTop (28), juce::Justification::centredLeft, 1);
+        g.setFont (theme::title (24.0f));
+        g.drawFittedText (s.getName(), in.removeFromTop (34), juce::Justification::centredLeft, 1);
 
         g.setFont (theme::mono (11.5f));
         g.setColour (theme::textDim);
@@ -405,10 +402,12 @@ void MapPage::paint (juce::Graphics& g)
                           in.removeFromTop (18), juce::Justification::centredLeft, 1);
 
         g.setFont (theme::body (11.0f));
-        g.drawText (juce::String::fromUTF8 ("Glissez le point vers Ableton"), info.withTrimmedLeft (122).withTrimmedTop (info.getHeight() - 32),
+        g.drawText (juce::String::fromUTF8 ("Glissez le point vers Ableton"), info.withTrimmedLeft (142).withTrimmedTop (info.getHeight() - 44),
                     juce::Justification::centredLeft);
 
-        theme::drawLedLabel (g, (float) similarHeader.getX(), (float) similarHeader.getCentreY(), theme::lime, juce::String::fromUTF8 ("SONS SIMILAIRES"));
+        g.setFont (theme::label());
+        g.setColour (theme::textDim);
+        g.drawText (juce::String::fromUTF8 ("SONS SIMILAIRES"), similarHeader, juce::Justification::centredLeft);
         if (neighbours.empty())
         {
             g.setColour (theme::textDim);
@@ -537,7 +536,38 @@ void MapPage::Canvas::rebuildCache()
             g.fillEllipse (p.x - r * 0.7f, p.y - r * 0.7f, r * 1.4f, r * 1.4f);
     }
 
-    // 2. Halo doux, puis la LED elle-même.
+    // 2. Brume de couleur (les nuages se fondent entre eux, façon nébuleuse), halo doux, puis le point.
+    pads.clear();
+    {
+        std::array<juce::Point<float>, Category::count> sum {};
+        std::array<int, Category::count> n {};
+        for (int i = 0; i < (int) pts.size(); ++i)
+            if (owner.isVisibleSound (i) && pts[(size_t) i].placed)
+            {
+                const auto c = juce::jlimit (0, Category::count - 1, owner.categories[(size_t) i]);
+                sum[(size_t) c] += { pts[(size_t) i].x, pts[(size_t) i].y };
+                ++n[(size_t) c];
+            }
+        for (int c = 0; c < Category::count; ++c)
+            if (n[(size_t) c] > 0)
+                pads.push_back ({ c, sum[(size_t) c] / (float) n[(size_t) c] });
+    }
+
+    if (pts.size() < 30000)
+    {
+        const auto haze = juce::jmax (14.0f, r * 9.0f);
+        for (int i = 0; i < (int) pts.size(); ++i)
+        {
+            if (! owner.isVisibleSound (i))
+                continue;
+            const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
+            if (! bounds.expanded (haze).contains (p))
+                continue;
+            g.setColour (owner.colourOf (i).withAlpha (0.022f));
+            g.fillEllipse (p.x - haze, p.y - haze, haze * 2.0f, haze * 2.0f);
+        }
+    }
+
     for (int pass = glow ? 0 : 1; pass < 2; ++pass)
     {
         for (int i = 0; i < (int) pts.size(); ++i)
@@ -559,8 +589,8 @@ void MapPage::Canvas::rebuildCache()
             }
             else
             {
-                g.setColour (c.withAlpha (dimmed ? 0.18f : 0.9f));
-                g.fillEllipse (p.x - r, p.y - r, r * 2.0f, r * 2.0f);
+                g.setColour (c.withAlpha (dimmed ? 0.15f : 0.85f));
+                g.fillEllipse (p.x - r * 0.75f, p.y - r * 0.75f, r * 1.5f, r * 1.5f);
             }
         }
     }
@@ -569,20 +599,8 @@ void MapPage::Canvas::rebuildCache()
 void MapPage::Canvas::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    g.setColour (theme::panel.darker (0.35f));
-    g.fillRoundedRectangle (area, theme::radius);
-
-    // Grille discrète, comme un écran d'appareil de mesure.
-    {
-        const auto step = 0.1f;
-        g.setColour (theme::border.withAlpha (0.35f));
-        for (float v = 0.0f; v <= 1.0001f; v += step)
-        {
-            const auto a = toScreen ({ v, 0.0f }), b = toScreen ({ 0.0f, v });
-            if (a.x > 0 && a.x < area.getRight()) g.fillRect (a.x, 0.0f, 1.0f, area.getHeight());
-            if (b.y > 0 && b.y < area.getBottom()) g.fillRect (0.0f, b.y, area.getWidth(), 1.0f);
-        }
-    }
+    g.setColour (juce::Colour (0xff08090c));
+    g.fillRoundedRectangle (area, theme::mediaRadius);
 
     const auto results = owner.results;
 
@@ -598,12 +616,12 @@ void MapPage::Canvas::paint (juce::Graphics& g)
     {
         const auto p = owner.state.getMapProgress();
         const auto centreY = area.getCentreY();
-        theme::drawLedLabel (g, area.getCentreX() - 110.0f, centreY - 16.0f, theme::lime,
+        theme::drawLedLabel (g, area.getCentreX() - 110.0f, centreY - 16.0f, theme::accent,
                              juce::String::fromUTF8 ("CALCUL DE LA CARTE…  ") + juce::String (juce::roundToInt (p * 100.0f)) + " %");
         const auto bar = juce::Rectangle<float> (area.getCentreX() - 110.0f, centreY + 4.0f, 220.0f, 2.0f);
-        g.setColour (theme::lime.withAlpha (0.15f));
+        g.setColour (theme::accent.withAlpha (0.15f));
         g.fillRect (bar);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRect (bar.withWidth (bar.getWidth() * juce::jmax (0.02f, p)));
         return;
     }
@@ -617,6 +635,24 @@ void MapPage::Canvas::paint (juce::Graphics& g)
     const auto& pts = owner.map->points;
     const auto r = dotRadius();
     const auto t = now();
+
+    // Pads nommés : un point lumineux au centre de chaque catégorie.
+    for (auto& [category, padCentre] : pads)
+    {
+        const auto p = toScreen (padCentre);
+        if (! area.reduced (4.0f).contains (p))
+            continue;
+        const auto c = theme::categoryColour (category);
+        g.setColour (c.withAlpha (0.25f));
+        g.fillEllipse (p.x - 13.0f, p.y - 13.0f, 26.0f, 26.0f);
+        g.setColour (c);
+        g.fillEllipse (p.x - 6.0f, p.y - 6.0f, 12.0f, 12.0f);
+        g.setColour (juce::Colours::white);
+        g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
+        g.setFont (theme::bold (12.5f));
+        g.setColour (juce::Colours::white.withAlpha (0.92f));
+        g.drawText (Category::name (category), juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
+    }
     const auto reduce = owner.state.getSettings().reduceAnimations;
     const auto pointOf = [&] (int i) { return toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y }); };
 
@@ -644,25 +680,23 @@ void MapPage::Canvas::paint (juce::Graphics& g)
                 continue;
             const auto p = pointOf (nb.index);
             const auto end = s + (p - s) * appear;
-            g.setColour (theme::lime.withAlpha (nb.index == owner.previewed ? 0.8f : 0.3f));
+            g.setColour (juce::Colours::white.withAlpha (nb.index == owner.previewed ? 0.7f : 0.22f));
             g.drawLine ({ s, end }, nb.index == owner.previewed ? 1.5f : 1.0f);
             g.setColour (owner.colourOf (nb.index));
             g.fillEllipse (p.x - r - 1.0f, p.y - r - 1.0f, (r + 1.0f) * 2.0f, (r + 1.0f) * 2.0f);
-            g.setColour (theme::lime.withAlpha (0.8f));
+            g.setColour (juce::Colours::white.withAlpha (0.6f));
             g.drawEllipse (p.x - r - 3.0f, p.y - r - 3.0f, (r + 3.0f) * 2.0f, (r + 3.0f) * 2.0f, 1.0f);
         }
 
-        const auto ring = 9.0f + r + 6.0f * (1.0f - appear);
-        g.setColour (owner.colourOf (owner.selected));
-        g.fillEllipse (s.x - r - 2.0f, s.y - r - 2.0f, (r + 2.0f) * 2.0f, (r + 2.0f) * 2.0f);
-        g.setColour (theme::lime);
-        g.drawEllipse (s.x - ring, s.y - ring, ring * 2.0f, ring * 2.0f, 1.5f);
-        for (int k = 0; k < 4; ++k)
-        {
-            const auto a = juce::MathConstants<float>::halfPi * (float) k;
-            const auto d = juce::Point<float> (std::cos (a), std::sin (a));
-            g.drawLine ({ s + d * (ring + 2.0f), s + d * (ring + 6.0f) }, 1.5f);
-        }
+        const auto ring = 18.0f + r + 8.0f * (1.0f - appear);
+        const auto sc = owner.colourOf (owner.selected);
+        g.setColour (sc.withAlpha (0.22f));
+        g.fillEllipse (s.x - ring, s.y - ring, ring * 2.0f, ring * 2.0f);
+        g.setColour (sc);
+        g.fillEllipse (s.x - 6.0f, s.y - 6.0f, 12.0f, 12.0f);
+        g.setColour (juce::Colours::white);
+        g.drawEllipse (s.x - 7.0f, s.y - 7.0f, 14.0f, 14.0f, 1.5f);
+        g.drawEllipse (s.x - ring, s.y - ring, ring * 2.0f, ring * 2.0f, 2.0f);
     }
 
     // Son en cours d'écoute : la LED s'allume et pulse.
@@ -716,13 +750,41 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         g.drawText (name, label, juce::Justification::centred);
     }
 
-    // Niveau de zoom, en bas à gauche.
-    g.setFont (theme::mono (10.5f));
-    g.setColour (theme::textDim);
-    g.drawText ("ZOOM  x" + juce::String (zoom, zoom < 10.0f ? 1 : 0), area.reduced (12.0f, 8.0f), juce::Justification::bottomLeft);
+    // Barre de similarité en bas : les sons les plus proches du son choisi, du plus au moins ressemblant.
+    auto bar = area.reduced (24.0f, 18.0f).removeFromBottom (54.0f);
+    g.setColour (juce::Colour (0xff111218).withAlpha (0.92f));
+    g.fillRoundedRectangle (bar, 14.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.drawRoundedRectangle (bar.reduced (0.5f), 14.0f, 1.0f);
 
-    g.setColour (theme::border);
-    g.drawRoundedRectangle (area.reduced (0.5f), theme::radius, 1.0f);
+    auto in = bar.reduced (20.0f, 0.0f).withTrimmedRight (170.0f);
+    g.setFont (theme::body (13.0f));
+    g.setColour (theme::textDim);
+    g.drawText (juce::String::fromUTF8 ("Similarité"), in.removeFromLeft (86.0f), juce::Justification::centredLeft);
+    g.drawText ("x" + juce::String (zoom, zoom < 10.0f ? 1 : 0), in.removeFromRight (44.0f), juce::Justification::centredRight);
+
+    const auto& nbs = owner.neighbours;
+    if (nbs.empty())
+    {
+        g.setColour (theme::textFaint);
+        g.drawText (juce::String::fromUTF8 ("Choisissez un son sur la carte"), in, juce::Justification::centredLeft);
+    }
+    else
+    {
+        in.removeFromRight (16.0f);
+        const auto line = juce::Rectangle<float> (in.getX(), bar.getCentreY() - 0.5f, in.getWidth(), 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.fillRect (line);
+        const auto step = nbs.size() > 1 ? in.getWidth() / (float) (nbs.size() - 1) : 0.0f;
+        for (size_t k = 0; k < nbs.size(); ++k)
+        {
+            const auto cx = in.getX() + step * (float) k;
+            const auto active = nbs[k].index == owner.previewed || owner.isPlaying (nbs[k].index);
+            const auto size = active ? 14.0f : 4.0f + 6.0f * juce::jlimit (0.0f, 1.0f, nbs[k].percent / 100.0f);
+            g.setColour (active ? juce::Colours::white : owner.colourOf (nbs[k].index).withAlpha (0.9f));
+            g.fillEllipse (cx - size * 0.5f, bar.getCentreY() - size * 0.5f, size, size);
+        }
+    }
 }
 
 void MapPage::Canvas::setHovered (int sound)
@@ -826,23 +888,30 @@ void MapPage::SimilarList::paint (juce::Graphics& g)
         const auto playing = owner.isPlaying (nb.index);
         const auto active = row == hoverRow || nb.index == owner.previewed;
 
-        g.setColour (active ? theme::raised : theme::panel.brighter (0.03f));
-        g.fillRoundedRectangle (r, theme::smallRadius);
-        if (playing)
+        if (active)
         {
-            g.setColour (theme::lime.withAlpha (0.6f));
-            g.drawRoundedRectangle (r.reduced (0.5f), theme::smallRadius, 1.0f);
+            g.setColour (theme::raised);
+            g.fillRoundedRectangle (r, theme::smallRadius);
         }
 
-        theme::drawLed (g, { r.getX() + 14.0f, r.getCentreY() }, owner.colourOf (nb.index), true, 7.0f);
+        theme::drawLed (g, { r.getX() + 10.0f, r.getCentreY() }, owner.colourOf (nb.index), true, 8.0f);
 
-        auto text = r.withTrimmedLeft (28.0f).withTrimmedRight (10.0f);
+        auto text = r.withTrimmedLeft (26.0f).withTrimmedRight (6.0f);
         g.setFont (theme::mono (11.5f));
-        g.setColour (playing ? theme::lime : theme::textDim);
-        g.drawText (juce::String (juce::roundToInt (nb.percent)) + " %", text.removeFromRight (44.0f), juce::Justification::centredRight);
+        g.setColour (playing ? theme::accent : theme::textDim);
+        g.drawText (juce::String (juce::roundToInt (nb.percent)) + " %", text.removeFromRight (40.0f), juce::Justification::centredRight);
+
+        // Petite barre de ressemblance.
+        auto barArea = text.removeFromRight (juce::jmin (90.0f, text.getWidth() * 0.4f)).withSizeKeepingCentre (juce::jmin (90.0f, text.getWidth() * 0.4f), 4.0f);
+        g.setColour (theme::raised.brighter (0.1f));
+        g.fillRoundedRectangle (barArea, 2.0f);
+        const auto filled = barArea.withWidth (barArea.getWidth() * juce::jlimit (0.0f, 1.0f, nb.percent / 100.0f));
+        g.setGradientFill (juce::ColourGradient (theme::accent, filled.getX(), 0.0f, theme::green, filled.getRight(), 0.0f, false));
+        g.fillRoundedRectangle (filled, 2.0f);
+        text.removeFromRight (10.0f);
 
         g.setFont (theme::body (12.5f));
-        g.setColour (playing ? theme::lime : theme::text);
+        g.setColour (playing ? theme::accent : theme::text);
         g.drawFittedText (nameOf (*owner.results, nb.index), text.toNearestInt(), juce::Justification::centredLeft, 1);
     }
 }

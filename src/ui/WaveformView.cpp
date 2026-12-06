@@ -309,7 +309,7 @@ void WaveformView::paint (juce::Graphics& g)
         {
             juce::Graphics::ScopedSaveState s (g);
             g.reduceClipRegion (juce::Rectangle<float> (0.0f, 0.0f, playX, bounds.getHeight()).toNearestInt());
-            drawWave (theme::lime, 0.22f, true);
+            drawWave (theme::accent, 0.22f, true);
         }
         {
             juce::Graphics::ScopedSaveState s (g);
@@ -319,17 +319,17 @@ void WaveformView::paint (juce::Graphics& g)
 
         // Traînée lumineuse derrière la tête de lecture.
         const juce::Rectangle<float> trail (playX - 70.0f, inner.getY(), 70.0f, inner.getHeight());
-        g.setGradientFill (juce::ColourGradient (theme::lime.withAlpha (0.0f), trail.getX(), 0.0f,
-                                                 theme::lime.withAlpha (0.16f), trail.getRight(), 0.0f, false));
+        g.setGradientFill (juce::ColourGradient (theme::accent.withAlpha (0.0f), trail.getX(), 0.0f,
+                                                 theme::accent.withAlpha (0.16f), trail.getRight(), 0.0f, false));
         g.fillRect (trail);
-        g.setColour (theme::lime.withAlpha (0.25f));
+        g.setColour (theme::accent.withAlpha (0.25f));
         g.fillRect (juce::Rectangle<float> (playX - 2.0f, inner.getY(), 5.0f, inner.getHeight()));
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRect (juce::Rectangle<float> (playX - 0.5f, inner.getY(), 1.5f, inner.getHeight()));
     }
     else
     {
-        drawWave (highlighted ? theme::lime.withAlpha (0.75f) : theme::textDim.withAlpha (0.8f),
+        drawWave (highlighted ? theme::accent.withAlpha (0.75f) : theme::textDim.withAlpha (0.8f),
                   highlighted ? 0.14f : 0.16f, highlighted);
     }
 
@@ -337,10 +337,10 @@ void WaveformView::paint (juce::Graphics& g)
     if (sweep < 1.0f)
     {
         const juce::Rectangle<float> beam (revealX - 24.0f, inner.getY(), 24.0f, inner.getHeight());
-        g.setGradientFill (juce::ColourGradient (theme::lime.withAlpha (0.0f), beam.getX(), 0.0f,
-                                                 theme::lime.withAlpha (0.35f), beam.getRight(), 0.0f, false));
+        g.setGradientFill (juce::ColourGradient (theme::accent.withAlpha (0.0f), beam.getX(), 0.0f,
+                                                 theme::accent.withAlpha (0.35f), beam.getRight(), 0.0f, false));
         g.fillRect (beam);
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.fillRect (juce::Rectangle<float> (revealX - 1.0f, inner.getY(), 1.5f, inner.getHeight()));
     }
 }

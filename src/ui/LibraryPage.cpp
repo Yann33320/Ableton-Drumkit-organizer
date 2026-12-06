@@ -48,15 +48,14 @@ void LibraryPage::FolderRow::resized()
 void LibraryPage::FolderRow::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (r.reduced (0.0f, 2.0f), theme::smallRadius);
+    theme::drawLine (g, r.withY (r.getBottom() - 1.0f));
 
     const auto& changes = owner.state.getChanges();
     const auto results = owner.state.getResults();
     const auto missing = ! juce::File (path).isDirectory();
     const auto changed = changes.changedFolders.contains (path);
 
-    const auto colour = missing ? theme::red : changed ? theme::amber : theme::lime;
+    const auto colour = missing ? theme::red : changed ? theme::amber : theme::accent;
     const juce::String status = missing ? "INTROUVABLE" : changed ? juce::String::fromUTF8 ("À ACTUALISER") : juce::String::fromUTF8 ("À JOUR");
 
     theme::drawLed (g, { 20.0f, r.getCentreY() }, colour);
@@ -195,12 +194,12 @@ void LibraryPage::paint (juce::Graphics& g)
         juce::Path dashed;
         const float dashes[] = { 6.0f, 5.0f };
         juce::PathStrokeType (1.5f).createDashedStroke (dashed, outline, dashes, 2);
-        g.setColour (dragging ? theme::lime : theme::border.brighter (0.3f));
+        g.setColour (dragging ? theme::accent : theme::border.brighter (0.3f));
         g.fillPath (dashed);
 
         if (dragging)
         {
-            g.setColour (theme::lime.withAlpha (0.06f));
+            g.setColour (theme::accent.withAlpha (0.06f));
             g.fillRoundedRectangle (pad_, theme::radius);
         }
 
@@ -232,16 +231,14 @@ void LibraryPage::paint (juce::Graphics& g)
         auto card = cards.removeFromLeft (cardWidth).toFloat();
         cards.removeFromLeft (12);
 
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (card, theme::radius);
-        g.setColour (theme::border);
-        g.drawRoundedRectangle (card.reduced (0.5f), theme::radius, 1.0f);
+        if (i > 0)
+            theme::drawLine (g, card.translated (-6.0f, 0.0f), true);
 
-        auto inner = card.reduced (14.0f, 12.0f);
+        auto inner = card.reduced (i == 0 ? 0.0f : 14.0f, 12.0f);
         g.setFont (theme::label());
         g.setColour (theme::textDim);
         g.drawText (labels[i], inner.removeFromTop (14.0f), juce::Justification::topLeft);
-        g.setFont (theme::mono (i == 3 ? 15.0f : 22.0f));
+        g.setFont (theme::bold (i == 3 ? 15.0f : 24.0f));
         g.setColour (theme::text);
         g.drawText (values[i], inner, juce::Justification::bottomLeft, true);
     }
@@ -262,7 +259,7 @@ void LibraryPage::paint (juce::Graphics& g)
 
     if (dragging)
     {
-        g.setColour (theme::lime);
+        g.setColour (theme::accent);
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (4.0f), theme::radius, 2.0f);
     }
 

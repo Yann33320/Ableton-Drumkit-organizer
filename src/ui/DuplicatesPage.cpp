@@ -69,18 +69,12 @@ void Comparator::Row::paint (juce::Graphics& g)
     const auto kept = s.path == owner.chosenPath;
     auto info = getLocalBounds().reduced (0, 6).withTrimmedLeft (54).removeFromBottom (36).withTrimmedRight (96).toFloat();
 
-    if (kept)
-    {
-        g.setColour (theme::lime.withAlpha (0.05f));
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::smallRadius);
-        g.setColour (theme::lime.withAlpha (0.6f));
-        g.fillRect (0.0f, 6.0f, 2.0f, (float) getHeight() - 12.0f);
-    }
+    theme::drawLine (g, getLocalBounds().toFloat().withY ((float) getHeight() - 1.0f));
 
     // Ligne 1 : nom + dossier ; ligne 2 : caractéristiques en chiffres fixes.
     auto line1 = info.removeFromTop (18.0f);
     if (kept)
-        line1.removeFromLeft (theme::drawLedLabel (g, line1.getX(), line1.getCentreY(), theme::lime, juce::String::fromUTF8 ("À GARDER")) + 6.0f);
+        line1.removeFromLeft (theme::drawPill (g, line1.getX(), line1.getCentreY(), theme::lime, juce::String::fromUTF8 ("À garder"), false) + 8.0f);
 
     g.setFont (theme::bold (13.0f));
     g.setColour (theme::text);
@@ -386,8 +380,8 @@ void Comparator::changeListenerCallback (juce::ChangeBroadcaster*)
 
 void Comparator::resized()
 {
-    auto r = getLocalBounds().reduced (20, 16);
-    r.removeFromTop (48);
+    auto r = getLocalBounds().withTrimmedLeft (26).withTrimmedTop (16);
+    r.removeFromTop (56);
 
     auto footer = r.removeFromBottom (44);
     footer.removeFromTop (8);
@@ -411,10 +405,9 @@ void Comparator::resized()
 
 void Comparator::paint (juce::Graphics& g)
 {
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::radius);
+    theme::drawLine (g, getLocalBounds().toFloat(), true);
 
-    auto header = getLocalBounds().reduced (20, 16).removeFromTop (40).toFloat();
+    auto header = getLocalBounds().withTrimmedLeft (26).withTrimmedTop (16).removeFromTop (44).toFloat();
 
     if (group == nullptr)
     {
@@ -427,15 +420,13 @@ void Comparator::paint (juce::Graphics& g)
 
     const auto colour = typeColour (group->type);
     auto x = header.getX();
-    x += theme::drawLedLabel (g, x, header.getY() + 8.0f, colour, DuplicateFinder::typeLabel (group->type));
-
-    if (group->type == GroupType::near)
-    {
-        g.setFont (theme::mono (12.0f));
-        g.setColour (theme::amber);
-        g.drawText (juce::String (juce::roundToInt (group->score)) + " %", juce::Rectangle<float> (x + 4.0f, header.getY(), 60.0f, 16.0f),
-                    juce::Justification::centredLeft);
-    }
+    g.setColour (theme::text);
+    g.setFont (theme::bold (19.0f));
+    g.drawText ("Comparateur", juce::Rectangle<float> (x, header.getY() - 6.0f, 140.0f, 24.0f), juce::Justification::centredLeft);
+    const auto typeText = group->type == GroupType::exact ? juce::String::fromUTF8 ("Identiques · 100 %")
+                        : group->type == GroupType::near  ? juce::String::fromUTF8 ("Quasi · ") + juce::String (juce::roundToInt (group->score)) + " %"
+                                                          : juce::String::fromUTF8 ("Même nom");
+    theme::drawPill (g, x + 132.0f, header.getY() + 6.0f, colour, typeText);
 
     const auto status = state.statusOf (*group);
     if (status != AppState::Status::toCheck)
@@ -443,22 +434,21 @@ void Comparator::paint (juce::Graphics& g)
         const juce::String text = status == AppState::Status::keepAll ? juce::String::fromUTF8 ("VALIDÉ · TOUS GARDÉS")
                                                                       : juce::String::fromUTF8 ("VALIDÉ");
         const auto w = juce::GlyphArrangement::getStringWidth (theme::label(), text) + 20.0f;
-        theme::drawLedLabel (g, header.getRight() - w, header.getY() + 8.0f, theme::lime, text);
+        theme::drawLedLabel (g, header.getRight() - w, header.getY() + 8.0f, theme::accent, text);
     }
 
-    g.setColour (theme::text);
-    g.setFont (theme::title (19.0f));
-    g.drawText (group->name, header.withTrimmedTop (16.0f), juce::Justification::centredLeft, true);
+    g.setColour (theme::textDim);
+    g.setFont (theme::bold (13.0f));
+    g.drawText (group->name, header.withTrimmedTop (22.0f), juce::Justification::centredLeft, true);
 
     const auto explanation = group->type == GroupType::exact ? juce::String::fromUTF8 ("Même son à l'identique : un seul exemplaire suffit.")
                            : group->type == GroupType::near  ? juce::String::fromUTF8 ("Sons très proches : écoutez avant de choisir.")
                                                              : juce::String::fromUTF8 ("Même nom, sons différents : en général on garde tout.");
     g.setColour (theme::textDim);
     g.setFont (theme::body (12.0f));
-    g.drawText (explanation, header.withTrimmedTop (16.0f), juce::Justification::centredRight, true);
+    g.drawText (explanation, header.withTrimmedTop (22.0f), juce::Justification::centredRight, true);
 
-    g.setColour (theme::border);
-    g.fillRect (juce::Rectangle<float> (20.0f, 62.0f, (float) getWidth() - 40.0f, 1.0f));
+    theme::drawLine (g, juce::Rectangle<float> (26.0f, 66.0f, (float) getWidth() - 26.0f, 1.0f));
 }
 
 //==============================================================================
@@ -469,6 +459,7 @@ DuplicatesPage::DuplicatesPage (AppState& s) : state (s), comparator (s)
     for (auto* chip : { &chipAll, &chipExact, &chipNear, &chipName })
     {
         chip->setClickingTogglesState (false);
+        theme::makeChip (*chip);
         addAndMakeVisible (chip);
     }
 
@@ -486,7 +477,7 @@ DuplicatesPage::DuplicatesPage (AppState& s) : state (s), comparator (s)
     search.onTextChange = [this] { applyFilters(); };
     addAndMakeVisible (search);
 
-    list.setRowHeight (46);
+    list.setRowHeight (54);
     list.setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
     list.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
     list.setWantsKeyboardFocus (true);
@@ -685,17 +676,17 @@ void DuplicatesPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h,
     if (selected)
     {
         g.setColour (theme::raised);
-        g.fillRoundedRectangle (r, theme::smallRadius);
-        g.setColour (theme::lime);
-        g.fillRect (r.withWidth (2.0f).reduced (0.0f, 6.0f));
+        g.fillRoundedRectangle (r, theme::radius);
+        g.setColour (theme::accent);
+        g.fillRoundedRectangle (r.withWidth (3.0f).reduced (0.0f, 8.0f), 1.5f);
     }
 
     // Case à cocher.
     const auto box = juce::Rectangle<float> (12.0f, r.getCentreY() - 7.0f, 14.0f, 14.0f);
     const auto isChecked = checked.count (group->key) > 0;
-    g.setColour (isChecked ? theme::lime : theme::background);
+    g.setColour (isChecked ? theme::accent : theme::background);
     g.fillRoundedRectangle (box, 3.0f);
-    g.setColour (isChecked ? theme::lime : theme::border.brighter (0.3f));
+    g.setColour (isChecked ? theme::accent : theme::border.brighter (0.3f));
     g.drawRoundedRectangle (box, 3.0f, 1.0f);
     if (isChecked)
     {
@@ -703,7 +694,7 @@ void DuplicatesPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h,
         tick.startNewSubPath (box.getX() + 3.0f, box.getCentreY());
         tick.lineTo (box.getX() + 6.0f, box.getBottom() - 3.5f);
         tick.lineTo (box.getRight() - 3.0f, box.getY() + 3.5f);
-        g.setColour (theme::onLime);
+        g.setColour (theme::onAccent);
         g.strokePath (tick, juce::PathStrokeType (1.8f));
     }
 
@@ -724,7 +715,7 @@ void DuplicatesPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h,
 
     if (status != AppState::Status::toCheck)
     {
-        theme::drawLedLabel (g, right.getX() + 8.0f, r.getCentreY(), theme::lime, juce::String::fromUTF8 ("VALIDÉ"));
+        theme::drawLedLabel (g, right.getX() + 8.0f, r.getCentreY(), theme::accent, juce::String::fromUTF8 ("VALIDÉ"));
     }
     else if (group->type == GroupType::near)
     {
@@ -733,8 +724,6 @@ void DuplicatesPage::paintListBoxItem (int row, juce::Graphics& g, int w, int h,
         g.drawText (juce::String (juce::roundToInt (group->score)) + " %", right, juce::Justification::centredRight);
     }
 
-    g.setColour (theme::border.withAlpha (0.6f));
-    g.fillRect (juce::Rectangle<float> (12.0f, (float) h - 1.0f, (float) w - 24.0f, 1.0f));
 }
 
 void DuplicatesPage::listBoxItemClicked (int row, const juce::MouseEvent& e)
@@ -787,14 +776,14 @@ bool DuplicatesPage::keyPressed (const juce::KeyPress& key)
 
 void DuplicatesPage::resized()
 {
-    auto r = getLocalBounds().reduced (16);
+    auto r = getLocalBounds().reduced (16, 0).withTrimmedBottom (18);
     leftPane = r.removeFromLeft (listWidth);
-    r.removeFromLeft (16);
+    leftPane.removeFromRight (18);
     comparator.setBounds (r);
 
     auto left = leftPane;
     auto chips = left.removeFromTop (30);
-    const auto chipWidths = { 76, 86, 80, 116 };
+    const auto chipWidths = { 76, 92, 80, 116 };
     auto it = chipWidths.begin();
     for (auto* chip : { &chipAll, &chipExact, &chipNear, &chipName })
     {
@@ -823,8 +812,6 @@ void DuplicatesPage::resized()
 void DuplicatesPage::paint (juce::Graphics& g)
 {
     // Volet gauche.
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (list.getBounds().toFloat().expanded (6.0f), theme::radius);
 
     if (! visible.empty())
         return;
@@ -842,7 +829,7 @@ void DuplicatesPage::paint (juce::Graphics& g)
     {
         const auto text = juce::String::fromUTF8 ("BIBLIOTHÈQUE PROPRE : AUCUN DOUBLON");
         const auto w = juce::GlyphArrangement::getStringWidth (theme::label(), text) + 18.0f;
-        theme::drawLedLabel (g, area.getCentreX() - w / 2.0f, area.getCentreY() - 12.0f, theme::lime, text);
+        theme::drawLedLabel (g, area.getCentreX() - w / 2.0f, area.getCentreY() - 12.0f, theme::accent, text);
         g.setFont (theme::mono (11.5f));
         g.setColour (theme::textDim);
         g.drawText ("dernier scan " + theme::formatDate (state.getSettings().lastScan),

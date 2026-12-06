@@ -1,0 +1,70 @@
+#pragma once
+
+#include "Widgets.h"
+#include "Layout.h"
+#include "TrackColumn.h"
+
+class PluginProcessor;
+
+// Écran Séquenceur (façon XO, avec nos corrections) : patterns A, B, C… sans limite, ordre de
+// lecture libre, longueur et mesure ; une ligne par piste, alignée sur la colonne des pistes,
+// avec tous les réglages (son, niveau, pan, enveloppe, hauteur, tonalité, filtre, vélocité,
+// lecture inversée et groupe de coupure, envois FX 1 et 2, groove, décalage) et les cases.
+// En bas : l'accentuation dessinée à la main, et les effets FX 1 / FX 2.
+class SequencerPage final : public juce::Component,
+                            private juce::ChangeListener,
+                            private juce::Timer
+{
+public:
+    SequencerPage (PluginProcessor&, TrackColumn&);
+    ~SequencerPage() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    void syncScroll();                     // la colonne des pistes a défilé
+    void selectPattern (int);
+    void closePluginWindows();
+
+    // Positions des colonnes de réglages, partagées par l'en-tête et chaque ligne.
+    struct Columns
+    {
+        juce::Range<int> sound, level, pan, env, pitch, tone, filter, vel, play, sends, grid, groove, nudge;
+    };
+    Columns columns() const;
+    int stepsPerPage() const;              // cases visibles d'un coup (16 si la place manque)
+    int firstVisibleStep() const           { return page * stepsPerPage(); }
+
+    class Row;
+    class PatternBar;
+    class AccentEditor;
+    class EffectSlot;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    void rebuildRows();
+    void layoutRows();
+    void updateLengthBoxes();
+
+    PluginProcessor& processor;
+    KitModel& kit;
+    SequencerEngine& engine;
+    TrackColumn& column;
+
+    std::unique_ptr<PatternBar> patternBar;
+    juce::Component rowsArea;
+    juce::OwnedArray<Row> rows;
+    std::unique_ptr<AccentEditor> accent;
+    juce::OwnedArray<EffectSlot> effects;
+
+    juce::ComboBox lengthBox, signatureBox;
+    juce::OwnedArray<juce::TextButton> pageButtons;
+    int page = 0;
+
+    juce::Rectangle<int> header, labels, bottom, fxArea;
+    int playingStep = -1, playingChain = -1;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SequencerPage)
+};

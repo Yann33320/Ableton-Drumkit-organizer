@@ -56,6 +56,10 @@ SettingsPage::SettingsPage (AppState& s) : state (s)
             updateChecker.checkForUpdate();
     };
     addAndMakeVisible (updateButton);
+
+    whatsNewButton.setTooltip (juce::String::fromUTF8 ("Revoir les nouveautés de cette version"));
+    whatsNewButton.onClick = [this] { if (onWhatsNew) onWhatsNew(); };
+    addAndMakeVisible (whatsNewButton);
     updateChecker.onStatusChanged = [this] (const UpdateChecker::Status& st) { showUpdateStatus (st); };
 
     state.addChangeListener (this);
@@ -165,7 +169,10 @@ void SettingsPage::resized()
     reloadButton.setBounds (sortButtons.removeFromLeft (100));
 
     fullScanButton.setBounds (scanBlock.reduced (18, 14).removeFromBottom (32).withWidth (220));
-    updateButton.setBounds (updateBlock.reduced (18, 14).removeFromBottom (32).withWidth (220));
+    auto updateRow = updateBlock.reduced (18, 14).removeFromBottom (32);
+    updateButton.setBounds (updateRow.removeFromLeft (220));
+    updateRow.removeFromLeft (8);
+    whatsNewButton.setBounds (updateRow.removeFromLeft (130));
 }
 
 void SettingsPage::paint (juce::Graphics& g)

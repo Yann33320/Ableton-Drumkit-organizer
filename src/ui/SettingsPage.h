@@ -14,6 +14,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    std::function<void()> onWhatsNew;   // bouton « Quoi de neuf » à côté du numéro de version
+
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void showUpdateStatus (const UpdateChecker::Status&);
@@ -25,6 +27,7 @@ private:
     juce::ToggleButton uiSounds { juce::String::fromUTF8 ("Petit son au survol de la carte") };
     juce::TextButton fullScanButton { "Lancer un scan complet" };
     juce::TextButton updateButton { juce::String::fromUTF8 ("Vérifier les mises à jour") };
+    juce::TextButton whatsNewButton { "Quoi de neuf" };
     juce::String updateText;
     UpdateChecker updateChecker;
     juce::File downloadedUpdate;

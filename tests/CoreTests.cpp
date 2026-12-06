@@ -5,6 +5,9 @@
 #include "../src/core/LibraryBuilder.h"
 #include "../src/core/Classifier.h"
 #include "../src/core/SoundMap.h"
+#include "../src/core/Kit.h"
+#include "../src/core/Library.h"
+#include "../src/SequencerEngine.h"
 #include "../src/SelfUpdate.h"
 
 using namespace dko;
@@ -638,20 +641,23 @@ struct UpdateScriptTests final : public juce::UnitTest
     void runTest() override
     {
         beginTest (juce::String::fromUTF8 ("Windows : chemins entre apostrophes, apostrophe doublée"));
-        const juce::File zip (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("DrumkitOrganizer-v1.0.0-Windows.zip"));
-        const juce::StringArray targets { "C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3", "D:/Yann's plugins/Drumkit Organizer.vst3" };
-        const auto win = SelfUpdate::makeWindowsScript (zip, "1.0.0", targets);
-        expect (win.contains ("'C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3'"));
-        expect (win.contains ("'D:/Yann''s plugins/Drumkit Organizer.vst3'"));
+        const juce::File zip (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Twinless-v2.8.0-Windows.zip"));
+        const juce::StringArray targets { "C:/Program Files/Common Files/VST3/Twinless.vst3", "D:/Yann's plugins/Twinless.vst3" };
+        const juce::StringArray legacy { "C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3" };
+        const auto win = SelfUpdate::makeWindowsScript (zip, "1.0.0", targets, legacy);
+        expect (win.contains ("'C:/Program Files/Common Files/VST3/Twinless.vst3'"));
+        expect (win.contains ("'D:/Yann''s plugins/Twinless.vst3'"));
+        expect (win.contains ("$legacy = @('C:/Program Files/Common Files/VST3/Drumkit Organizer.vst3')"));
         expect (win.contains ("version 1.0.0"));
         expect (win.contains ("Read-Host"));
 
         beginTest (juce::String::fromUTF8 ("Mac : chemins entre apostrophes, apostrophe protégée"));
-        const juce::StringArray macTargets { "/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3", "/Users/o'neil/Drumkit Organizer.component" };
-        const auto mac = SelfUpdate::makeMacScript (zip, "1.0.0", macTargets);
+        const juce::StringArray macTargets { "/Users/yann/Library/Audio/Plug-Ins/VST3/Twinless.vst3", "/Users/o'neil/Twinless.component" };
+        const auto mac = SelfUpdate::makeMacScript (zip, "1.0.0", macTargets, { "/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3" });
         expect (mac.startsWith ("#!/bin/bash"));
-        expect (mac.contains ("'/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3'"));
-        expect (mac.contains ("'/Users/o'\\''neil/Drumkit Organizer.component'"));
+        expect (mac.contains ("'/Users/yann/Library/Audio/Plug-Ins/VST3/Twinless.vst3'"));
+        expect (mac.contains ("'/Users/o'\\''neil/Twinless.component'"));
+        expect (mac.contains ("LEGACY=('/Users/yann/Library/Audio/Plug-Ins/VST3/Drumkit Organizer.vst3')"));
         expect (! mac.contains ("\r"));
 
         beginTest ("Cibles : jamais vides sur Mac et Windows, sans doublon");
@@ -664,6 +670,200 @@ struct UpdateScriptTests final : public juce::UnitTest
     }
 };
 
+// Séquenceur (2.8) : kit, patterns, ordre de lecture, sauvegarde, export MIDI, moteur audio.
+struct KitTests final : public juce::UnitTest
+{
+    KitTests() : juce::UnitTest (juce::String::fromUTF8 ("Kit et séquenceur"), "dko") {}
+
+    static std::shared_ptr<SampleData> click()
+    {
+        auto d = std::make_shared<SampleData>();
+        d->rate = 44100.0;
+        d->forward.setSize (1, 4410);
+        for (int i = 0; i < 4410; ++i)
+            d->forward.setSample (0, i, 0.8f * std::exp (-(float) i / 400.0f));
+        d->reversed.makeCopyOf (d->forward);
+        return d;
+    }
+
+    static float renderPeak (SequencerEngine& engine, int samples, bool hostPlaying = false)
+    {
+        juce::AudioBuffer<float> out (2, samples);
+        out.clear();
+        SequencerEngine::Outputs o;
+        o.main = &out;
+        juce::AudioBuffer<float> s1 (2, samples), s2 (2, samples);
+        s1.clear(); s2.clear();
+        o.sends[0] = &s1; o.sends[1] = &s2;
+        SequencerEngine::Host host;
+        host.playing = hostPlaying;
+        host.bpm = 120.0;
+        juce::MidiBuffer midi;
+        for (int done = 0; done < samples; done += 512)
+        {
+            juce::AudioBuffer<float> part (out.getArrayOfWritePointers(), 2, done, juce::jmin (512, samples - done));
+            juce::AudioBuffer<float> p1 (s1.getArrayOfWritePointers(), 2, done, part.getNumSamples()), p2 (s2.getArrayOfWritePointers(), 2, done, part.getNumSamples());
+            o.main = &part; o.sends[0] = &p1; o.sends[1] = &p2;
+            host.ppq = done / 44100.0 * 2.0;
+            engine.render (o, part.getNumSamples(), host, midi);
+        }
+        return out.getMagnitude (0, samples);
+    }
+
+    void runTest() override
+    {
+        beginTest (juce::String::fromUTF8 ("Kit de départ : 8 pistes, notes C1.., pattern A de 16 cases"));
+        auto k = Kit::makeDefault();
+        expectEquals ((int) k.tracks.size(), 8);
+        expectEquals (k.tracks[0].note, 36);
+        expectEquals (k.tracks[7].note, 43);
+        expectEquals ((int) k.patterns.size(), 1);
+        expectEquals (k.patterns[0].length, 16);
+        expectEquals (k.tracks[4].choke, 1);
+
+        beginTest ("Noms des patterns et initiales");
+        expectEquals (Kit::patternName (0), juce::String ("A"));
+        expectEquals (Kit::patternName (25), juce::String ("Z"));
+        expectEquals (Kit::patternName (26), juce::String ("AA"));
+        expectEquals (Kit::initials ("Kick 2"), juce::String ("K2"));
+        expectEquals (Kit::initials (juce::String::fromUTF8 ("HH fermé")), juce::String ("HF"));
+        expectEquals (Kit::initials ("Snare"), juce::String ("SN"));
+        expectEquals (Kit::initials ("808"), juce::String ("808"));
+
+        beginTest (juce::String::fromUTF8 ("Patterns sans limite, ordre de lecture libre"));
+        const auto b = k.addPattern();
+        const auto c = k.addPattern (0);
+        expectEquals ((int) k.patterns.size(), 3);
+        k.patterns[(size_t) b].length = 8;
+        k.chain = { 0, 0, b, c };
+        expectEquals (k.totalSteps(), 16 + 16 + 8 + 16);
+        auto pos = k.locate (16 + 16 + 3);
+        expectEquals (pos.pattern, b);
+        expectEquals (pos.step, 3);
+        expectEquals (pos.chainIndex, 2);
+        pos = k.locate (56 + 1);   // un tour complet plus tard
+        expectEquals (pos.pattern, 0);
+        expectEquals (pos.step, 1);
+        pos = k.locate (-1);
+        expectEquals (pos.pattern, c);
+        expectEquals (pos.step, 15);
+
+        k.removePattern (b);
+        expectEquals ((int) k.patterns.size(), 2);
+        expect (k.chain == std::vector<int> { 0, 0, 1 });
+        for (auto& t : k.tracks)
+            expectEquals ((int) t.steps.size(), 2);
+
+        beginTest (juce::String::fromUTF8 ("Pistes : ajout, déplacement, suppression"));
+        k.addTrack ("Rim");
+        expectEquals ((int) k.tracks.size(), 9);
+        expectEquals ((int) k.tracks.back().steps.size(), 2);
+        const auto id = k.tracks[0].id;
+        k.moveTrack (0, 3);
+        expectEquals (k.tracks[3].id, id);
+        expectEquals (k.indexOfTrack (id), 3);
+        k.removeTrack (3);
+        expectEquals (k.indexOfTrack (id), -1);
+
+        beginTest ("Sauvegarde : tout revient identique");
+        k.tracks[0].steps[0][4] = 0.5f;
+        k.tracks[1].pitch = -7.0f;
+        k.tracks[2].reverse = true;
+        k.accent[3] = 0.25f;
+        k.accentAmount = 0.8f;
+        k.fx[1].path = "C:/VST3/Reverb.vst3";
+        k.name = juce::String::fromUTF8 ("Trap Night é");
+        Kit back;
+        expect (Kit::fromXml (k.toXml(), back));
+        expectEquals (back.name, k.name);
+        expectEquals ((int) back.tracks.size(), (int) k.tracks.size());
+        expectWithinAbsoluteError (back.tracks[0].steps[0][4], 0.5f, 0.01f);
+        expectWithinAbsoluteError (back.tracks[1].pitch, -7.0f, 0.001f);
+        expect (back.tracks[2].reverse);
+        expectWithinAbsoluteError (back.accent[3], 0.25f, 0.01f);
+        expect (back.chain == k.chain);
+        expectEquals (back.fx[1].path, k.fx[1].path);
+        expectEquals (back.nextId, k.nextId);
+        expect (! Kit::fromXml ("<autre/>", back));
+
+        beginTest ("Export MIDI : une piste, notes au bon endroit");
+        Kit m = Kit::makeDefault();
+        for (int s : { 0, 4, 8, 12 })
+            m.tracks[0].steps[0][(size_t) s] = 1.0f;
+        m.tracks[2].steps[0][4] = 0.5f;
+        const auto seq = m.toMidi (0);
+        int ons = 0;
+        for (int i = 0; i < seq.getNumEvents(); ++i)
+            if (seq.getEventPointer (i)->message.isNoteOn())
+            {
+                expectEquals (seq.getEventPointer (i)->message.getNoteNumber(), 36);
+                expectWithinAbsoluteError (seq.getEventPointer (i)->message.getTimeStamp(), (double) (ons * 4 * 240), 0.001);
+                ++ons;
+            }
+        expectEquals (ons, 4);
+        expectEquals (m.toMidi (-1).getNumEvents(), 10);   // tout le kit : 5 notes (on + off)
+
+        juce::MidiFile file;
+        const auto data = m.toMidiFile (0);
+        juce::MemoryInputStream in (data, false);
+        expect (file.readFrom (in));
+        expectEquals (file.getNumTracks(), 1);
+
+        beginTest (juce::String::fromUTF8 ("Accentuation : formes de départ"));
+        m.applyAccentShape (3, 4);
+        expectWithinAbsoluteError (m.accent[0], 0.0f, 0.001f);
+        expectWithinAbsoluteError (m.accent[3], 1.0f, 0.001f);
+        m.accentAmount = 1.0f;
+        expectWithinAbsoluteError (m.accentAt (0), 0.0f, 0.001f);
+        m.accentAmount = 0.0f;
+        expectWithinAbsoluteError (m.accentAt (0), 1.0f, 0.001f);
+
+        beginTest ("Moteur : joue les cases, muet, groupes de coupure");
+        SequencerEngine engine;
+        engine.prepare (44100.0);
+        auto snap = std::make_shared<EngineSnapshot>();
+        snap->kit = Kit::makeDefault();
+        snap->kit.sync = false;
+        snap->kit.tempo = 120.0;
+        snap->kit.tracks[0].steps[0][0] = 1.0f;
+        snap->kit.tracks[0].steps[0][8] = 1.0f;
+        const auto sample = click();
+        snap->samples.assign (snap->kit.tracks.size(), nullptr);
+        snap->samples[0] = sample;
+        engine.setSnapshot (snap);
+
+        expectWithinAbsoluteError (renderPeak (engine, 22050), 0.0f, 1.0e-6f);   // à l'arrêt : silence
+        engine.setInternalPlaying (true);
+        expectGreaterThan (renderPeak (engine, 44100), 0.3f);
+        expect (engine.isRunning());
+
+        auto muted = std::make_shared<EngineSnapshot> (*snap);
+        muted->kit.tracks[0].mute = true;
+        engine.setSnapshot (muted);
+        engine.setInternalPlaying (false);
+        engine.setInternalPlaying (true);
+        expectWithinAbsoluteError (renderPeak (engine, 44100), 0.0f, 1.0e-6f);
+
+        engine.setSnapshot (snap);
+        engine.trigger (0, 1.0f);   // écoute depuis l'interface, même à l'arrêt
+        engine.setInternalPlaying (false);
+        expectGreaterThan (renderPeak (engine, 2048), 0.3f);
+
+        beginTest (juce::String::fromUTF8 ("Données : l'ancien dossier DrumkitOrganizer est repris une fois"));
+        const auto base = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("twinless-migration-test");
+        base.deleteRecursively();
+        const auto oldDir = base.getChildFile ("DrumkitOrganizer"), newDir = base.getChildFile ("Twinless");
+        oldDir.getChildFile ("settings.json").create();
+        oldDir.getChildFile ("settings.json").replaceWithText ("{}");
+        expect (Library::migrateDataFolder (oldDir, newDir));
+        expect (newDir.getChildFile ("settings.json").existsAsFile());
+        expect (! Library::migrateDataFolder (oldDir, newDir));   // déjà fait
+        expect (oldDir.getChildFile ("settings.json").existsAsFile());
+        base.deleteRecursively();
+    }
+};
+
+static KitTests kitTests;
 static NameTests nameTests;
 static MapTests mapTests;
 static UpdateScriptTests updateScriptTests;

@@ -10,7 +10,8 @@
 
 namespace
 {
-    const juce::String productName ("Drumkit Organizer");
+    const juce::String productName ("Twinless");
+    const juce::String legacyName ("Drumkit Organizer");   // nom jusqu'à la version 2.0
 
     // Le paquet (.vst3, .component, .app) qui contient le code en cours d'exécution,
     // ou l'exécutable autonome sous Windows. Vide si on ne le reconnaît pas.
@@ -26,7 +27,8 @@ namespace
                 best = f;
 
        #if JUCE_WINDOWS
-        if (best == juce::File() && exe.hasFileExtension ("exe") && exe.getFileNameWithoutExtension() == productName)
+        if (best == juce::File() && exe.hasFileExtension ("exe")
+             && (exe.getFileNameWithoutExtension() == productName || exe.getFileNameWithoutExtension() == legacyName))
             best = exe;
        #endif
         return best;
@@ -54,24 +56,28 @@ namespace
         juce::String joinIntoString (const char* sep) const { return a.joinIntoString (sep); }
     };
 
-    juce::String windowsScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets)
+    juce::String windowsScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets,
+                                const juce::StringArray& legacy)
     {
-        juce::StringArray quoted;
+        juce::StringArray quoted, oldQuoted;
         for (auto& t : targets)
             quoted.add (psQuote (t));
+        for (auto& t : legacy)
+            oldQuoted.add (psQuote (t));
 
         Lines l;
-        l.add ("# Installation de la mise à jour de Drumkit Organizer (écrit par le plugin).");
+        l.add ("# Installation de la mise à jour de Twinless (écrit par le plugin).");
         l.add ("$ErrorActionPreference = 'Stop'");
-        l.add ("$Host.UI.RawUI.WindowTitle = 'Drumkit Organizer : mise à jour'");
+        l.add ("$Host.UI.RawUI.WindowTitle = 'Twinless : mise à jour'");
         l.add ("$zip = " + psQuote (zip.getFullPathName()));
         l.add ("$targets = @(" + quoted.joinIntoString (", ") + ")");
+        l.add ("$legacy = @(" + oldQuoted.joinIntoString (", ") + ")");
         l.add ("$work = Join-Path $env:TEMP ('dko-update-' + [guid]::NewGuid().ToString('N'))");
-        l.add (juce::String::fromUTF8 ("Write-Host 'Mise à jour de Drumkit Organizer vers la version ") + version.replace ("'", "") + "'");
+        l.add (juce::String::fromUTF8 ("Write-Host 'Mise à jour de Twinless vers la version ") + version.replace ("'", "") + "'");
         l.add ("Write-Host ''");
         l.add ("try {");
-        l.add ("  $busy = { Get-Process | Where-Object { $_.ProcessName -like 'Ableton*' -or $_.ProcessName -eq 'Drumkit Organizer' } }");
-        l.add ("  if (& $busy) { Write-Host 'Fermez Ableton Live (et Drumkit Organizer). L''installation commence dès qu''ils sont fermés...' -ForegroundColor Yellow }");
+        l.add ("  $busy = { Get-Process | Where-Object { $_.ProcessName -like 'Ableton*' -or $_.ProcessName -eq 'Twinless' -or $_.ProcessName -eq 'Drumkit Organizer' } }");
+        l.add ("  if (& $busy) { Write-Host 'Fermez Ableton Live (et Twinless). L''installation commence dès qu''ils sont fermés...' -ForegroundColor Yellow }");
         l.add ("  while (& $busy) { Start-Sleep -Seconds 1 }");
         l.add ("  Start-Sleep -Seconds 2");
         l.add ("  Expand-Archive -LiteralPath $zip -DestinationPath $work -Force");
@@ -81,6 +87,7 @@ namespace
         l.add ("    $name = Split-Path $t -Leaf");
         l.add ("    $isFolder = -not ($name -like '*.exe')");
         l.add ("    $src = Get-ChildItem -LiteralPath $work -Recurse -Filter $name | Where-Object { $_.PSIsContainer -eq $isFolder } | Select-Object -First 1");
+        l.add ("    if (-not $src) { $src = Get-ChildItem -LiteralPath $work -Recurse -Filter ('*' + [IO.Path]::GetExtension($name)) | Where-Object { $_.PSIsContainer -eq $isFolder } | Select-Object -First 1 }");
         l.add ("    if (-not $src) { throw \"$name est introuvable dans le zip téléchargé.\" }");
         l.add ("    New-Item -ItemType Directory -Force -Path (Split-Path $t -Parent) | Out-Null");
         l.add ("    $old = $t + '.dko-old'");
@@ -91,6 +98,8 @@ namespace
         l.add ("    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }");
         l.add ("    Write-Host ('Installé : ' + $t)");
         l.add ("  }");
+        l.add (juce::String::fromUTF8 ("  # Ancien nom (Drumkit Organizer) : retiré pour ne pas avoir deux fois le même plugin."));
+        l.add ("  foreach ($t in $legacy) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue; Write-Host ('Ancienne version retirée : ' + $t) } }");
         l.add ("  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue");
         l.add ("  Write-Host ''");
         l.add ("  Write-Host 'Terminé. Vous pouvez rouvrir Ableton.' -ForegroundColor Green");
@@ -103,28 +112,32 @@ namespace
         return l.joinIntoString ("\r\n") + "\r\n";
     }
 
-    juce::String macScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets)
+    juce::String macScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets,
+                            const juce::StringArray& legacy)
     {
-        juce::StringArray quoted;
+        juce::StringArray quoted, oldQuoted;
         for (auto& t : targets)
             quoted.add (shQuote (t));
+        for (auto& t : legacy)
+            oldQuoted.add (shQuote (t));
 
         Lines l;
         l.add ("#!/bin/bash");
-        l.add ("# Installation de la mise à jour de Drumkit Organizer (écrit par le plugin).");
+        l.add ("# Installation de la mise à jour de Twinless (écrit par le plugin).");
         l.add ("clear");
         l.add ("ZIP=" + shQuote (zip.getFullPathName()));
         l.add ("TARGETS=(" + quoted.joinIntoString (" ") + ")");
+        l.add ("LEGACY=(" + oldQuoted.joinIntoString (" ") + ")");
         l.add ("WORK=\"$(mktemp -d /tmp/dko-update.XXXXXX)\"");
         l.add ("fail() {");
         l.add ("  echo; echo \"Échec : $1\"");
         l.add ("  echo \"L'ancienne version reste en place. Vous pouvez installer à la main avec le zip (voir le guide).\"");
         l.add ("  read -r -p \"Appuyez sur Entrée pour fermer cette fenêtre\" _; exit 1");
         l.add ("}");
-        l.add ("echo " + shQuote (juce::String::fromUTF8 ("Mise à jour de Drumkit Organizer vers la version ") + version));
+        l.add ("echo " + shQuote (juce::String::fromUTF8 ("Mise à jour de Twinless vers la version ") + version));
         l.add ("echo");
-        l.add ("busy() { pgrep -xq Live || pgrep -xq 'Drumkit Organizer'; }");
-        l.add ("busy && echo \"Fermez Ableton Live (et Drumkit Organizer). L'installation commence dès qu'ils sont fermés...\"");
+        l.add ("busy() { pgrep -xq Live || pgrep -xq Twinless || pgrep -xq 'Drumkit Organizer'; }");
+        l.add ("busy && echo \"Fermez Ableton Live (et Twinless). L'installation commence dès qu'ils sont fermés...\"");
         l.add ("while busy; do sleep 1; done");
         l.add ("sleep 2");
         l.add ("[ -d \"$WORK\" ] || fail \"impossible de créer un dossier temporaire.\"");
@@ -136,6 +149,7 @@ namespace
         l.add ("  i=$((i+1))");
         l.add ("  NAME=\"$(basename \"$T\")\"");
         l.add ("  SRC=\"$(find \"$WORK/zip\" -maxdepth 4 -name \"$NAME\" -print -quit)\"");
+        l.add ("  [ -n \"$SRC\" ] || SRC=\"$(find \"$WORK/zip\" -maxdepth 4 -name \"*.${NAME##*.}\" -print -quit)\"");
         l.add ("  [ -n \"$SRC\" ] || fail \"$NAME est introuvable dans le zip téléchargé.\"");
         l.add ("  PARENT=\"$(dirname \"$T\")\"");
         l.add ("  mkdir -p \"$PARENT\" 2>/dev/null");
@@ -148,6 +162,9 @@ namespace
         l.add ("  fi");
         l.add ("  $SUDO xattr -dr com.apple.quarantine \"$T\" 2>/dev/null");
         l.add ("  echo \"Installé : $T\"");
+        l.add ("done");
+        l.add ("for T in \"${LEGACY[@]}\"; do");
+        l.add ("  if [ -e \"$T\" ]; then SUDO=\"\"; [ -w \"$(dirname \"$T\")\" ] || SUDO=\"sudo\"; $SUDO rm -rf \"$T\" && echo \"Ancienne version retirée : $T\"; fi");
         l.add ("done");
         l.add ("rm -rf \"$WORK\" 2>/dev/null");
         l.add ("killall -9 AudioComponentRegistrar 2>/dev/null");
@@ -162,6 +179,7 @@ namespace SelfUpdate
     juce::StringArray installTargets()
     {
         juce::StringArray targets;
+        const auto running = runningBundle();
 
        #if JUCE_WINDOWS
         const auto programFiles = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
@@ -172,28 +190,51 @@ namespace SelfUpdate
         addUnique (targets, plugIns.getChildFile ("Components").getChildFile (productName + ".component"));
        #endif
 
-        addUnique (targets, runningBundle());
+        // L'exemplaire en cours d'utilisation, s'il est ailleurs (et porte déjà le nouveau nom).
+        if (running.getFileNameWithoutExtension() == productName)
+            addUnique (targets, running);
         return targets;
+    }
+
+    juce::StringArray legacyTargets()
+    {
+        juce::StringArray old;
+        const auto running = runningBundle();
+
+       #if JUCE_WINDOWS
+        const auto programFiles = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory);
+        addUnique (old, programFiles.getChildFile ("Common Files/VST3").getChildFile (legacyName + ".vst3"));
+       #elif JUCE_MAC
+        const auto plugIns = juce::File ("~/Library/Audio/Plug-Ins");
+        addUnique (old, plugIns.getChildFile ("VST3").getChildFile (legacyName + ".vst3"));
+        addUnique (old, plugIns.getChildFile ("Components").getChildFile (legacyName + ".component"));
+       #endif
+
+        if (running.getFileNameWithoutExtension() == legacyName && running.hasFileExtension ("vst3;component"))
+            addUnique (old, running);
+        return old;
     }
 
     juce::String makeScript (const juce::File& zip, const juce::String& version)
     {
        #if JUCE_WINDOWS
-        return windowsScript (zip, version, installTargets());
+        return windowsScript (zip, version, installTargets(), legacyTargets());
        #else
-        return macScript (zip, version, installTargets());
+        return macScript (zip, version, installTargets(), legacyTargets());
        #endif
     }
 
     // Les deux versions du script sont aussi accessibles pour les tests, quel que soit le système.
-    juce::String makeWindowsScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets)
+    juce::String makeWindowsScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets,
+                                    const juce::StringArray& legacy)
     {
-        return windowsScript (zip, version, targets);
+        return windowsScript (zip, version, targets, legacy);
     }
 
-    juce::String makeMacScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets)
+    juce::String makeMacScript (const juce::File& zip, const juce::String& version, const juce::StringArray& targets,
+                                const juce::StringArray& legacy)
     {
-        return macScript (zip, version, targets);
+        return macScript (zip, version, targets, legacy);
     }
 
     bool launchInstaller (const juce::File& zip, const juce::String& version, juce::String& error)
@@ -204,7 +245,7 @@ namespace SelfUpdate
             return false;
         }
 
-        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("DrumkitOrganizerUpdate");
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("TwinlessUpdate");
         folder.createDirectory();
 
        #if JUCE_WINDOWS

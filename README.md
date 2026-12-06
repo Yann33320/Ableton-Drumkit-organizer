@@ -1,4 +1,4 @@
-# Ableton Drumkit Organizer
+# Twinless (anciennement Ableton Drumkit Organizer)
 
 Plugin (VST3 / AU) qui s'ouvre dans Ableton Live pour repérer les doublons d'une
 bibliothèque de drumkits (sons identiques, quasi-identiques, noms identiques),

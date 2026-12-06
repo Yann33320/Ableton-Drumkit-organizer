@@ -2,23 +2,88 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "ui/Theme.h"
-#include "ui/HomePage.h"
-#include "ui/LibraryPage.h"
-#include "ui/DuplicatesPage.h"
-#include "ui/SettingsPage.h"
-#include "ui/SortPage.h"
+#include "ui/Widgets.h"
+#include "ui/Layout.h"
+#include "ui/TrackColumn.h"
 #include "ui/MapPage.h"
-#include "ui/JournalPage.h"
+#include "ui/SequencerPage.h"
+#include "ui/LibrarySpace.h"
 #include "ui/CreateLibraryPanel.h"
 
 class PluginProcessor;
 
-// La fenêtre du plugin : barre latérale (logo, pages, encart « Bibliothèque propre »),
-// barre du haut avec Actualiser, en-tête de page, bannière quand les dossiers ont changé, et la page active.
-// Elle n'effectue aucun calcul : elle affiche et transmet les choix (voir le document technique).
-class MainView final : public juce::AudioProcessorEditor,
-                       private juce::ChangeListener,
-                       private juce::Timer
+// Tout le contenu de la fenêtre, dessiné à la taille de référence (layout::designWidth × designHeight).
+// Barre du haut : logo, onglets Carte / Séquenceur, lecture, tempo, synchro Ableton, kit
+// (charger, enregistrer), recherche, bouton Bibliothèque avec pastille, réglages.
+// Dessous : la colonne des pistes et l'écran choisi, ou l'espace Bibliothèque.
+// Par-dessus : écran de chargement, fenêtre « Quoi de neuf », création de la bibliothèque propre.
+class Workspace final : public juce::Component,
+                        private juce::ChangeListener,
+                        private juce::Timer
+{
+public:
+    explicit Workspace (PluginProcessor&);
+    ~Workspace() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    enum class Tab { map, sequencer };
+    void showTab (Tab);
+    void openLibrary (LibrarySpace::Page);
+    void closeLibrary();
+    void showWhatsNew();
+
+    class TabBar;
+    class TempoBox;
+    class SyncSwitch;
+    class LibraryButton;
+    class Splash;
+    class WhatsNew;
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    void saveKit();
+    void loadKit();
+    void renameKit();
+    void togglePlay();
+    void copyPattern();
+    void pastePattern();
+
+    PluginProcessor& processor;
+    AppState& state;
+    KitModel& kit;
+    Tab tab = Tab::map;
+    bool libraryOpen = false;
+
+    TrackColumn column;
+    MapPage mapPage;
+    SequencerPage sequencerPage;
+    LibrarySpace library;
+    CreateLibraryPanel createPanel;
+
+    std::unique_ptr<TabBar> tabs;
+    widgets::IconButton playButton { 8 }, searchButton { 17 }, settingsButton { 6 };
+    std::unique_ptr<TempoBox> tempo;
+    std::unique_ptr<SyncSwitch> syncSwitch;
+    std::unique_ptr<LibraryButton> libraryButton;
+    juce::TextButton kitName, loadButton { "Charger" }, saveButton { "Enregistrer" };
+    std::unique_ptr<Splash> splash;
+    std::unique_ptr<WhatsNew> whatsNew;
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    std::vector<std::pair<int, std::vector<float>>> clipboard;   // pattern copié : (id de piste, cases)
+    juce::Rectangle<int> topBar, kitArea;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Workspace)
+};
+
+// La fenêtre du plugin : contient Workspace, mis à l'échelle d'un bloc quand on la redimensionne
+// (proportions fixes : tout grandit ou rétrécit ensemble, sans chevauchement).
+class MainView final : public juce::AudioProcessorEditor
 {
 public:
     explicit MainView (PluginProcessor&);
@@ -28,52 +93,10 @@ public:
     void resized() override;
 
 private:
-    enum Page { home, library, duplicates, sorting, soundMap, journal, settings, numPages };
-
-    struct NavButton final : public juce::Button
-    {
-        NavButton (MainView&, Page, juce::String label);
-        void paintButton (juce::Graphics&, bool over, bool down) override;
-
-        MainView& owner;
-        Page page;
-    };
-
-    struct RoundButton final : public juce::Button
-    {
-        explicit RoundButton (int i) : juce::Button ({}), icon (i) {}
-        void paintButton (juce::Graphics&, bool over, bool down) override;
-        int icon;
-    };
-
-    void changeListenerCallback (juce::ChangeBroadcaster*) override;
-    void timerCallback() override;
-    void showPage (Page);
-    juce::String pageTitle (Page) const;
-    juce::String overline() const;
-
+    PluginProcessor& processor;
     theme::LookAndFeel lookAndFeel;
-    AppState& state;
-    Page current = home;
-
-    juce::OwnedArray<NavButton> nav;
-    RoundButton refreshButton { 7 };
-    juce::TextButton bannerButton { "Actualiser" };
-    juce::TextButton addFolderButton { "+  Ajouter un dossier" };
-    juce::TextButton createNowButton { juce::String::fromUTF8 ("Créer maintenant") };
-
-    HomePage homePage;
-    LibraryPage libraryPage;
-    DuplicatesPage duplicatesPage;
-    SortPage sortPage;
-    MapPage mapPage;
-    JournalPage journalPage;
-    SettingsPage settingsPage;
-    CreateLibraryPanel createPanel;
+    std::unique_ptr<Workspace> workspace;
     juce::TooltipWindow tooltips { this, 600 };
-
-    juce::Rectangle<int> sidebar, topBar, header, banner, content, helpCard;
-    float shownProgress = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

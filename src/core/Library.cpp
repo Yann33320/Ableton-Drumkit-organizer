@@ -31,11 +31,24 @@ juce::var parseFile (const juce::File& f)
 
 juce::File defaultDataFolder()
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+    const auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
    #if JUCE_MAC
                .getChildFile ("Application Support")
    #endif
-               .getChildFile ("DrumkitOrganizer");
+               ;
+    const auto folder = base.getChildFile ("Twinless");
+    migrateDataFolder (base.getChildFile ("DrumkitOrganizer"), folder);
+    return folder;
+}
+
+bool migrateDataFolder (const juce::File& oldFolder, const juce::File& newFolder)
+{
+    // Renommage Drumkit Organizer → Twinless : réglages, cache, journal et mots-clés sont copiés
+    // une seule fois. L'ancien dossier reste intact (retour possible à une ancienne version).
+    if (newFolder.isDirectory() || ! oldFolder.isDirectory())
+        return false;
+
+    return oldFolder.copyDirectoryTo (newFolder);
 }
 
 Settings loadSettings (const juce::File& folder)
@@ -65,6 +78,12 @@ Settings loadSettings (const juce::File& folder)
             s.kitGenres[p.name.toString()] = p.value.toString();
 
     s.outputFolder = json.getProperty ("outputFolder", {}).toString();
+
+    if (auto* list = json.getProperty ("favourites", {}).getArray())
+        for (auto& f : *list)
+            s.favourites.addIfNotAlreadyThere (f.toString());
+
+    s.lastSeenVersion = json.getProperty ("lastSeenVersion", {}).toString();
     return s;
 }
 
@@ -96,6 +115,12 @@ bool saveSettings (const juce::File& folder, const Settings& s)
         kitGenres->setProperty (kit, genre);
     root->setProperty ("kitGenres", juce::var (kitGenres));
     root->setProperty ("outputFolder", s.outputFolder);
+
+    juce::Array<juce::var> favourites;
+    for (auto& f : s.favourites)
+        favourites.add (f);
+    root->setProperty ("favourites", favourites);
+    root->setProperty ("lastSeenVersion", s.lastSeenVersion);
 
     return writeAtomically (folder.getChildFile ("settings.json"), juce::JSON::toString (juce::var (root)));
 }

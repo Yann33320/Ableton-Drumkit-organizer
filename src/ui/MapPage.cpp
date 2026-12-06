@@ -98,6 +98,19 @@ MapPage::MapPage (AppState& s) : state (s)
     zoomIn.setTooltip ("Zoomer (ou molette)");
     zoomOut.setTooltip (juce::String::fromUTF8 ("Dézoomer (ou molette)"));
     zoomFit.setTooltip (juce::String::fromUTF8 ("Revenir à la carte entière (ou double-clic dans le vide)"));
+    theme::makeSolid (toTrackButton);
+    toTrackButton.setTooltip (juce::String::fromUTF8 ("Mettre ce son sur la piste choisie (ou cliquez la flèche d'une piste)"));
+    toTrackButton.onClick = [this] { if (kit != nullptr) assignToTrack (kit->getSelectedTrack()); };
+    addChildComponent (toTrackButton);
+
+    theme::makeChip (favouritesChip);
+    favouritesChip.setClickingTogglesState (false);
+    favouritesChip.setTooltip (juce::String::fromUTF8 ("N'afficher que vos sons favoris (cœur)"));
+    favouritesChip.onClick = [this] { favouritesOnly = ! favouritesOnly; favouritesChip.setToggleState (favouritesOnly, juce::dontSendNotification); updateFilters(); };
+    addAndMakeVisible (favouritesChip);
+
+    setWantsKeyboardFocus (true);
+
     zoomIn.onClick  = [this] { canvas.zoomBy (1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomOut.onClick = [this] { canvas.zoomBy (1.0f / 1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomFit.onClick = [this] { canvas.resetView(); };
@@ -107,6 +120,7 @@ MapPage::MapPage (AppState& s) : state (s)
     addAndMakeVisible (zoomIn);
     addAndMakeVisible (zoomOut);
     addAndMakeVisible (zoomFit);
+    addAndMakeVisible (simBar);
 
     state.addChangeListener (this);
 }
@@ -114,6 +128,69 @@ MapPage::MapPage (AppState& s) : state (s)
 MapPage::~MapPage()
 {
     state.removeChangeListener (this);
+    if (kit != nullptr)
+        kit->removeChangeListener (this);
+}
+
+void MapPage::setKitModel (KitModel* k)
+{
+    if (kit != nullptr)
+        kit->removeChangeListener (this);
+    kit = k;
+    if (kit != nullptr)
+        kit->addChangeListener (this);
+}
+
+void MapPage::assignToTrack (int track)
+{
+    if (kit == nullptr || results == nullptr || ! juce::isPositiveAndBelow (selected, (int) results->sounds.size())
+        || ! juce::isPositiveAndBelow (track, (int) kit->get().tracks.size()))
+        return;
+
+    const auto path = results->sounds[(size_t) selected].path;
+    const auto category = categories[(size_t) selected];
+    kit->edit ([track, path, category] (dko::Kit& k)
+    {
+        k.tracks[(size_t) track].sample = path;
+        k.tracks[(size_t) track].category = category;
+    });
+    kit->selectTrack (track);
+}
+
+bool MapPage::keyPressed (const juce::KeyPress& key)
+{
+    if (key.getKeyCode() == juce::KeyPress::leftKey)   return stepSimilar (-1);
+    if (key.getKeyCode() == juce::KeyPress::rightKey)  return stepSimilar (1);
+    return false;
+}
+
+bool MapPage::stepSimilar (int direction)
+{
+    // Historique affiché : on parcourt les sons visités, dans l'ordre.
+    if (simBar.history.getToggleState() && ! history.empty())
+    {
+        historyPos = juce::jlimit (0, (int) history.size() - 1, (historyPos < 0 ? (int) history.size() - 1 : historyPos) + direction);
+        select (history[(size_t) historyPos], true, false);
+        if (map != nullptr && map->points[(size_t) selected].placed)
+            canvas.centreOn ({ map->points[(size_t) selected].x, map->points[(size_t) selected].y }, canvas.getZoom());
+        return true;
+    }
+
+    if (neighbours.empty())
+        return false;
+
+    int k = -1;
+    for (int i = 0; i < (int) neighbours.size(); ++i)
+        if (neighbours[(size_t) i].index == previewed)
+            k = i;
+
+    k = juce::jlimit (0, (int) neighbours.size() - 1, k < 0 ? (direction > 0 ? 0 : (int) neighbours.size() - 1) : k + direction);
+    previewed = neighbours[(size_t) k].index;
+    playSound (previewed);
+    canvas.repaint();
+    similar.repaint();
+    simBar.repaint();
+    return true;
 }
 
 void MapPage::visibilityChanged()
@@ -133,10 +210,17 @@ void MapPage::visibilityChanged()
     }
 }
 
-void MapPage::changeListenerCallback (juce::ChangeBroadcaster*)
+void MapPage::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
     if (! isVisible())
         return;
+
+    // Le kit a changé (son mis sur une piste, réglage…) : seuls les points des pistes bougent.
+    if (kit != nullptr && source == kit)
+    {
+        canvas.repaint();
+        return;
+    }
 
     state.requestMap();
     refreshData();
@@ -155,6 +239,16 @@ void MapPage::refreshData()
 
     map = newMap;
     results = newResults;
+
+    if (changed)
+    {
+        indexOfPath.clear();
+        history.clear();
+        historyPos = -1;
+        if (results != nullptr)
+            for (int i = 0; i < (int) results->sounds.size(); ++i)
+                indexOfPath[results->sounds[(size_t) i].path] = i;
+    }
 
     // Genres : la liste peut changer quand l'utilisateur modifie ses mots-clés.
     const auto genres = state.genreNames();
@@ -205,6 +299,8 @@ void MapPage::updateFilters()
 
         if (! placed || (onlyLibrary.getToggleState() && ! state.isInLibrary (i)))
             continue;
+        if (favouritesOnly && ! state.isFavourite (results->sounds[(size_t) i].path))
+            continue;
         if (genre.isNotEmpty() && state.genreOfKit (state.kitOf (i)) != genre)
             continue;
 
@@ -232,6 +328,7 @@ void MapPage::updateFilters()
     for (auto* c : chips)
         c->repaint();
 
+    updateSelectionButtons();
     canvas.invalidate();
     similar.repaint();
     repaint (side);
@@ -256,10 +353,34 @@ void MapPage::focusSound (int sound)
         canvas.centreOn ({ map->points[(size_t) sound].x, map->points[(size_t) sound].y }, 4.0f);
 }
 
-void MapPage::select (int sound, bool playIt)
+void MapPage::updateSelectionButtons()
+{
+    const auto has = results != nullptr && juce::isPositiveAndBelow (selected, (int) results->sounds.size());
+    const auto fav = has && state.isFavourite (results->sounds[(size_t) selected].path);
+    simBar.heart.setEnabled (has);
+    simBar.folder.setEnabled (has);
+    simBar.heart.setToggleState (fav, juce::dontSendNotification);
+    simBar.heart.icon = fav ? 11 : 10;
+    simBar.heart.repaint();
+    toTrackButton.setVisible (has && kit != nullptr);
+    if (onSelectionColour)
+        onSelectionColour (has ? colourOf (selected) : juce::Colours::transparentBlack);
+    simBar.repaint();
+}
+
+void MapPage::select (int sound, bool playIt, bool remember)
 {
     if (results == nullptr || ! juce::isPositiveAndBelow (sound, (int) results->sounds.size()))
         return;
+
+    // Historique : chaque nouveau son choisi s'ajoute (30 au plus).
+    if (remember && (history.empty() || history.back() != sound))
+    {
+        history.push_back (sound);
+        if (history.size() > 30)
+            history.erase (history.begin());
+        historyPos = (int) history.size() - 1;
+    }
 
     selected = sound;
     previewed = -1;
@@ -269,6 +390,7 @@ void MapPage::select (int sound, bool playIt)
     if (playIt)
         playSound (sound);
 
+    updateSelectionButtons();
     resized();
     repaint();
 }
@@ -335,7 +457,7 @@ void MapPage::resized()
     auto r = getLocalBounds();
     side = r.removeFromRight (sideWidth);
     // Pastilles de catégorie : sur une ligne si la place suffit, sinon sur deux.
-    const auto chipsWidth = r.getWidth() - 40 - 54;
+    const auto chipsWidth = r.getWidth() - 40 - 54 - 104;
     const auto perRow = chipsWidth / (minChipWidth + 5) >= Category::count ? Category::count : (Category::count + 1) / 2;
     const auto chipWidth = juce::jmin (130, (chipsWidth - 5 * (perRow - 1)) / perRow);
     const auto chipRows = (Category::count + perRow - 1) / perRow;
@@ -353,21 +475,26 @@ void MapPage::resized()
     allChip.setBounds (f.getX(), f.getY(), 48, chipHeight);
     for (int i = 0; i < chips.size(); ++i)
         chips[i]->setBounds (f.getX() + 54 + (i % perRow) * (chipWidth + 5), f.getY() + (i / perRow) * (chipHeight + 5), chipWidth, chipHeight);
+    favouritesChip.setBounds (f.getX() + 54 + perRow * (chipWidth + 5) + 4, f.getY(), 96, chipHeight);
 
-    canvas.setBounds (r.withTrimmedLeft (16).withTrimmedRight (24).withTrimmedBottom (18));
+    canvas.setBounds (r.withTrimmedLeft (16).withTrimmedRight (16).withTrimmedBottom (16));
 
-    // Commandes de zoom posées dans la barre de similarité, à droite.
-    auto z = canvas.getBounds().reduced (24, 18).removeFromBottom (54).reduced (14, 13);
-    zoomFit.setBounds (z.removeFromRight (84));
-    z.removeFromRight (4);
-    zoomIn.setBounds (z.removeFromRight (30));
-    z.removeFromRight (4);
-    zoomOut.setBounds (z.removeFromRight (30));
+    // Zoom : barre verticale à part, au milieu du bord droit de la carte.
+    auto z = juce::Rectangle<int> (canvas.getRight() - 16 - 38, canvas.getBounds().getCentreY() - 64, 38, 128);
+    zoomIn.setBounds (z.removeFromTop (38));
+    z.removeFromTop (7);
+    zoomOut.setBounds (z.removeFromTop (38));
+    z.removeFromTop (7);
+    zoomFit.setBounds (z.removeFromTop (38));
+
+    // Similarité : en bas de la carte, séparée du zoom.
+    simBar.setBounds (canvas.getBounds().reduced (20, 16).removeFromBottom (54).withTrimmedRight (52));
 
     auto s = side.reduced (18, 18);
-    info = s.removeFromTop (selected >= 0 ? 190 : 110);
+    info = s.removeFromTop (selected >= 0 ? 214 : 110);
     playButton.setVisible (selected >= 0);
     playButton.setBounds (info.withTrimmedTop (info.getHeight() - 44).removeFromLeft (130));
+    toTrackButton.setBounds (info.withTrimmedTop (info.getHeight() - 44).withTrimmedLeft (140).removeFromLeft (110));
     s.removeFromTop (14);
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
@@ -402,7 +529,7 @@ void MapPage::paint (juce::Graphics& g)
                           in.removeFromTop (18), juce::Justification::centredLeft, 1);
 
         g.setFont (theme::body (11.0f));
-        g.drawText (juce::String::fromUTF8 ("Glissez le point vers Ableton"), info.withTrimmedLeft (142).withTrimmedTop (info.getHeight() - 44),
+        g.drawText (juce::String::fromUTF8 ("Glissez le point vers Ableton pour l'utiliser seul."), info.withTrimmedTop (info.getHeight() - 70).withHeight (20),
                     juce::Justification::centredLeft);
 
         g.setFont (theme::label());
@@ -636,9 +763,22 @@ void MapPage::Canvas::paint (juce::Graphics& g)
     const auto r = dotRadius();
     const auto t = now();
 
-    // Pads nommés : un point lumineux au centre de chaque catégorie.
+    // Pads nommés : un point lumineux au centre de chaque catégorie (discrets quand les pistes sont sur la carte).
+    bool tracksOnMap = false;
+    if (owner.kit != nullptr)
+        for (auto& tr : owner.kit->get().tracks)
+            tracksOnMap = tracksOnMap || owner.indexOfPath.count (tr.sample) > 0;
+
     for (auto& [category, padCentre] : pads)
     {
+        if (tracksOnMap)
+        {
+            const auto p = toScreen (padCentre);
+            g.setFont (theme::bold (11.0f));
+            g.setColour (theme::categoryColour (category).withAlpha (0.55f));
+            g.drawText (Category::name (category), juce::Rectangle<float> (p.x - 70.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centred, false);
+            continue;
+        }
         const auto p = toScreen (padCentre);
         if (! area.reduced (4.0f).contains (p))
             continue;
@@ -750,39 +890,61 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         g.drawText (name, label, juce::Justification::centred);
     }
 
-    // Barre de similarité en bas : les sons les plus proches du son choisi, du plus au moins ressemblant.
-    auto bar = area.reduced (24.0f, 18.0f).removeFromBottom (54.0f);
-    g.setColour (juce::Colour (0xff111218).withAlpha (0.92f));
-    g.fillRoundedRectangle (bar, 14.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
-    g.drawRoundedRectangle (bar.reduced (0.5f), 14.0f, 1.0f);
-
-    auto in = bar.reduced (20.0f, 0.0f).withTrimmedRight (170.0f);
-    g.setFont (theme::body (13.0f));
-    g.setColour (theme::textDim);
-    g.drawText (juce::String::fromUTF8 ("Similarité"), in.removeFromLeft (86.0f), juce::Justification::centredLeft);
-    g.drawText ("x" + juce::String (zoom, zoom < 10.0f ? 1 : 0), in.removeFromRight (44.0f), juce::Justification::centredRight);
-
-    const auto& nbs = owner.neighbours;
-    if (nbs.empty())
+    // Historique : constellation qui relie les sons visités, numérotés dans l'ordre.
+    if (owner.simBar.history.getToggleState() && owner.history.size() > 1)
     {
-        g.setColour (theme::textFaint);
-        g.drawText (juce::String::fromUTF8 ("Choisissez un son sur la carte"), in, juce::Justification::centredLeft);
-    }
-    else
-    {
-        in.removeFromRight (16.0f);
-        const auto line = juce::Rectangle<float> (in.getX(), bar.getCentreY() - 0.5f, in.getWidth(), 1.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
-        g.fillRect (line);
-        const auto step = nbs.size() > 1 ? in.getWidth() / (float) (nbs.size() - 1) : 0.0f;
-        for (size_t k = 0; k < nbs.size(); ++k)
+        juce::Path line;
+        bool started = false;
+        for (auto sound : owner.history)
         {
-            const auto cx = in.getX() + step * (float) k;
-            const auto active = nbs[k].index == owner.previewed || owner.isPlaying (nbs[k].index);
-            const auto size = active ? 14.0f : 4.0f + 6.0f * juce::jlimit (0.0f, 1.0f, nbs[k].percent / 100.0f);
-            g.setColour (active ? juce::Colours::white : owner.colourOf (nbs[k].index).withAlpha (0.9f));
-            g.fillEllipse (cx - size * 0.5f, bar.getCentreY() - size * 0.5f, size, size);
+            if (! juce::isPositiveAndBelow (sound, (int) pts.size()) || ! pts[(size_t) sound].placed)
+                continue;
+            const auto p = pointOf (sound);
+            if (! started) line.startNewSubPath (p); else line.lineTo (p);
+            started = true;
+        }
+        juce::Path dashed;
+        const float dashes[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.2f).createDashedStroke (dashed, line, dashes, 2);
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.fillPath (dashed);
+
+        for (int k = 0; k < (int) owner.history.size(); ++k)
+        {
+            const auto sound = owner.history[(size_t) k];
+            if (! juce::isPositiveAndBelow (sound, (int) pts.size()) || ! pts[(size_t) sound].placed)
+                continue;
+            const auto p = pointOf (sound);
+            const auto current = k == owner.historyPos;
+            g.setColour (theme::background);
+            g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p));
+            g.setColour (current ? theme::accent : juce::Colours::white.withAlpha (0.8f));
+            g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 1.5f);
+            g.setFont (theme::mono (10.0f));
+            g.drawText (juce::String (k + 1), juce::Rectangle<float> (p.x + 6.0f, p.y - 18.0f, 24.0f, 12.0f), juce::Justification::centredLeft);
+        }
+    }
+
+    // Pistes du séquenceur : points nommés, à la couleur de la piste.
+    if (owner.kit != nullptr)
+    {
+        for (auto& t : owner.kit->get().tracks)
+        {
+            const auto it = owner.indexOfPath.find (t.sample);
+            if (it == owner.indexOfPath.end() || ! pts[(size_t) it->second].placed)
+                continue;
+            const auto p = pointOf (it->second);
+            if (! area.reduced (4.0f).contains (p))
+                continue;
+            const auto c = theme::categoryColour (t.category);
+            g.setColour (c.withAlpha (0.25f));
+            g.fillEllipse (p.x - 12.0f, p.y - 12.0f, 24.0f, 24.0f);
+            g.setColour (c);
+            g.fillEllipse (p.x - 5.5f, p.y - 5.5f, 11.0f, 11.0f);
+            g.setColour (juce::Colours::white);
+            g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
+            g.setFont (theme::bold (12.5f));
+            g.drawText (t.name, juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
         }
     }
 }
@@ -967,4 +1129,170 @@ void MapPage::SimilarList::mouseDoubleClick (const juce::MouseEvent& e)
     const auto row = rowAt (e.y);
     if (row >= 0)
         owner.focusSound (owner.neighbours[(size_t) row].index);
+}
+
+//==============================================================================
+// Barre de similarité
+
+MapPage::SimilarityBar::SimilarityBar (MapPage& o) : owner (o)
+{
+    history.label = "Historique";
+    history.setClickingTogglesState (true);
+    history.setTooltip (juce::String::fromUTF8 ("Historique : relie les sons visités ; ◀ ▶ pour revenir en arrière dans l'ordre"));
+    history.onClick = [this] { owner.canvas.repaint(); repaint(); };
+
+    heart.activeColour = theme::red;
+    heart.setTooltip (juce::String::fromUTF8 ("Ajouter le son aux favoris (ou le retirer)"));
+    heart.onClick = [this]
+    {
+        if (owner.results == nullptr || ! juce::isPositiveAndBelow (owner.selected, (int) owner.results->sounds.size()))
+            return;
+        const auto& path = owner.results->sounds[(size_t) owner.selected].path;
+        owner.state.setFavourite (path, ! owner.state.isFavourite (path));
+        owner.updateSelectionButtons();
+    };
+
+    folder.setTooltip (juce::String::fromUTF8 ("Montrer le fichier dans l'Explorateur / le Finder"));
+    folder.onClick = [this]
+    {
+        if (owner.results != nullptr && juce::isPositiveAndBelow (owner.selected, (int) owner.results->sounds.size()))
+            owner.results->sounds[(size_t) owner.selected].getFile().revealToUser();
+    };
+
+    for (auto* b : { &history, &heart, &folder })
+        addAndMakeVisible (b);
+}
+
+void MapPage::SimilarityBar::resized()
+{
+    auto r = getLocalBounds().reduced (12, 9);
+    folder.setBounds (r.removeFromRight (36));
+    r.removeFromRight (8);
+    heart.setBounds (r.removeFromRight (36));
+    r.removeFromRight (8);
+    history.setBounds (r.removeFromRight (132));
+}
+
+juce::Rectangle<float> MapPage::SimilarityBar::leftArrow() const
+{
+    return { 104.0f, (float) getHeight() / 2.0f - 15.0f, 30.0f, 30.0f };
+}
+
+juce::Rectangle<float> MapPage::SimilarityBar::rightArrow() const
+{
+    return { (float) history.getX() - 30.0f - 26.0f, (float) getHeight() / 2.0f - 15.0f, 30.0f, 30.0f };
+}
+
+juce::Rectangle<float> MapPage::SimilarityBar::dotsArea() const
+{
+    return juce::Rectangle<float>::leftTopRightBottom (leftArrow().getRight() + 18.0f, 0.0f, rightArrow().getX() - 18.0f, (float) getHeight());
+}
+
+juce::Point<float> MapPage::SimilarityBar::dotCentre (int k) const
+{
+    const auto area = dotsArea();
+    const auto n = (int) owner.neighbours.size();
+    const auto step = n > 1 ? area.getWidth() / (float) (n - 1) : 0.0f;
+    return { area.getX() + step * (float) k, area.getCentreY() };
+}
+
+int MapPage::SimilarityBar::dotAt (juce::Point<float> p) const
+{
+    for (int k = 0; k < (int) owner.neighbours.size(); ++k)
+        if (dotCentre (k).getDistanceFrom (p) < 11.0f)
+            return k;
+    return -1;
+}
+
+void MapPage::SimilarityBar::paint (juce::Graphics& g)
+{
+    auto bar = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff111218).withAlpha (0.94f));
+    g.fillRoundedRectangle (bar, 14.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.drawRoundedRectangle (bar.reduced (0.5f), 14.0f, 1.0f);
+
+    g.setFont (theme::body (13.0f));
+    g.setColour (theme::textDim);
+    g.drawText (juce::String::fromUTF8 ("Similarité"), juce::Rectangle<float> (20.0f, 0.0f, 84.0f, bar.getHeight()), juce::Justification::centredLeft);
+
+    const auto& nbs = owner.neighbours;
+    const auto historyMode = history.getToggleState();
+    const auto canStep = historyMode ? owner.history.size() > 1 : ! nbs.empty();
+    for (auto [r, icon] : { std::pair { leftArrow(), 20 }, std::pair { rightArrow(), 21 } })
+    {
+        g.setColour (theme::raised);
+        g.fillEllipse (r);
+        theme::drawIcon (g, icon, r.withSizeKeepingCentre (14.0f, 14.0f), canStep ? theme::text : theme::textFaint);
+    }
+
+    const auto area = dotsArea();
+    if (historyMode)
+    {
+        g.setColour (theme::textDim);
+        g.drawText (owner.history.empty() ? juce::String::fromUTF8 ("Aucun son visité")
+                                          : juce::String::fromUTF8 ("Historique : son ") + juce::String (owner.historyPos + 1) + " / " + juce::String ((int) owner.history.size()),
+                    area, juce::Justification::centred);
+        return;
+    }
+
+    if (nbs.empty())
+    {
+        g.setColour (theme::textFaint);
+        g.drawText (juce::String::fromUTF8 ("Choisissez un son sur la carte"), area, juce::Justification::centred);
+        return;
+    }
+
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.fillRect (area.getX(), area.getCentreY() - 0.5f, area.getWidth(), 1.0f);
+    for (int k = 0; k < (int) nbs.size(); ++k)
+    {
+        const auto c = dotCentre (k);
+        const auto active = nbs[(size_t) k].index == owner.previewed || owner.isPlaying (nbs[(size_t) k].index);
+        const auto size = active ? 16.0f : (k == hoverDot ? 12.0f : 5.0f + 6.0f * juce::jlimit (0.0f, 1.0f, nbs[(size_t) k].percent / 100.0f));
+        if (active)
+        {
+            g.setColour (owner.colourOf (nbs[(size_t) k].index).withAlpha (0.35f));
+            g.fillEllipse (juce::Rectangle<float> (size + 8.0f, size + 8.0f).withCentre (c));
+        }
+        g.setColour (active ? juce::Colours::white : owner.colourOf (nbs[(size_t) k].index).withAlpha (0.9f));
+        g.fillEllipse (juce::Rectangle<float> (size, size).withCentre (c));
+    }
+}
+
+void MapPage::SimilarityBar::mouseMove (const juce::MouseEvent& e)
+{
+    const auto d = dotAt (e.position);
+    if (d != hoverDot)
+    {
+        hoverDot = d;
+        setTooltip (d >= 0 && owner.results != nullptr
+                    ? owner.results->sounds[(size_t) owner.neighbours[(size_t) d].index].getName() + "  ·  "
+                      + juce::String (juce::roundToInt (owner.neighbours[(size_t) d].percent)) + " %  (clic : ouvrir ce son)"
+                    : juce::String());
+        setMouseCursor (d >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void MapPage::SimilarityBar::mouseExit (const juce::MouseEvent&)
+{
+    hoverDot = -1;
+    repaint();
+}
+
+void MapPage::SimilarityBar::mouseDown (const juce::MouseEvent& e)
+{
+    if (leftArrow().expanded (4.0f).contains (e.position))   { owner.stepSimilar (-1); return; }
+    if (rightArrow().expanded (4.0f).contains (e.position))  { owner.stepSimilar (1); return; }
+
+    // Clic sur un point : ce son devient le son choisi (écoute, voisins, centrage).
+    const auto d = dotAt (e.position);
+    if (d >= 0 && ! history.getToggleState())
+    {
+        const auto sound = owner.neighbours[(size_t) d].index;
+        owner.select (sound, true);
+        if (owner.map != nullptr && owner.map->points[(size_t) sound].placed)
+            owner.canvas.centreOn ({ owner.map->points[(size_t) sound].x, owner.map->points[(size_t) sound].y }, owner.canvas.getZoom());
+    }
 }

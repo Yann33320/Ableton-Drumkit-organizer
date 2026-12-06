@@ -1,4 +1,4 @@
-# Installer et tester Drumkit Organizer
+# Installer et tester Twinless
 
 Version 1.0.0 : dossiers, scan, doublons, tri par catégorie et bibliothèque propre.
 Le plugin ne modifie, ne déplace et ne supprime jamais vos fichiers d'origine : il les lit, et
@@ -7,7 +7,7 @@ n'écrit que dans le nouveau dossier « bibliothèque propre » que vous choisis
 ## 1. Télécharger
 
 Page des versions : https://github.com/Yann33320/Ableton-Drumkit-organizer/releases
-Télécharger `DrumkitOrganizer-vX.Y.Z-Windows.zip` ou `DrumkitOrganizer-vX.Y.Z-Mac.zip` de la dernière version
+Télécharger `Twinless-vX.Y.Z-Windows.zip` ou `Twinless-vX.Y.Z-Mac.zip` de la dernière version
 (aucun compte GitHub nécessaire), puis le dézipper.
 
 Versions de développement (compte GitHub nécessaire) : onglet **Actions** du dépôt,
@@ -15,22 +15,22 @@ dernière compilation réussie, section **Artifacts**. Ce zip contient un autre 
 
 ## 2. Installer sur Windows
 
-1. Copier le dossier `Drumkit Organizer.vst3` dans `C:\Program Files\Common Files\VST3\`
+1. Copier le dossier `Twinless.vst3` dans `C:\Program Files\Common Files\VST3\`
    (Windows demande une confirmation administrateur : accepter).
 2. Dans Ableton : **Options > Préférences** (ou **Réglages** selon la version) **> Plug-ins**, activer **Utiliser les dossiers système VST3**,
    puis cliquer sur **Réanalyser**.
 
 ## 3. Installer sur Mac
 
-1. Copier `Drumkit Organizer.vst3` dans `~/Library/Audio/Plug-Ins/VST3/`
-   et `Drumkit Organizer.component` dans `~/Library/Audio/Plug-Ins/Components/`.
+1. Copier `Twinless.vst3` dans `~/Library/Audio/Plug-Ins/VST3/`
+   et `Twinless.component` dans `~/Library/Audio/Plug-Ins/Components/`.
    (Dans le Finder : menu **Aller > Aller au dossier…** et coller le chemin.)
 2. Le plugin n'est pas signé par Apple, donc macOS le bloque. Ouvrir l'app **Terminal** et coller
    ces deux lignes, une seule fois :
 
    ```
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Drumkit Organizer.vst3"
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Drumkit Organizer.component"
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Twinless.vst3"
+   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/"Twinless.component"
    ```
 
 3. Dans Ableton : **Live > Réglages** (ou **Préférences** selon la version) **> Plug-ins**, activer **Utiliser les Audio Units** et
@@ -39,9 +39,9 @@ dernière compilation réussie, section **Artifacts**. Ce zip contient un autre 
 ## 4. Tester dans Ableton
 
 Depuis la 0.2.0, le plugin est un **instrument** (il était un effet en 0.1). Si un ancien
-Drumkit Organizer est posé sur une piste d'un de vos projets, supprimez-le puis reposez le nouveau.
+Twinless est posé sur une piste d'un de vos projets, supprimez-le puis reposez le nouveau.
 
-1. Dans le navigateur d'Ableton, catégorie **Plug-ins** (ou **Instruments**) : trouver **Yann Pigeonneau > Drumkit Organizer**.
+1. Dans le navigateur d'Ableton, catégorie **Plug-ins** (ou **Instruments**) : trouver **Yann Pigeonneau > Twinless**.
 2. Le glisser sur une **piste MIDI** (la préécoute sort par cette piste).
 3. Page **Bibliothèque** : cliquer **Choisir un dossier** (ou glisser un dossier dans la fenêtre).
    Le premier scan démarre aussitôt ; la barre lime en haut montre l'avancement.
@@ -77,15 +77,15 @@ ou deux sons différents signalés comme doublons (avec les noms des fichiers), 
 un son rangé dans une mauvaise catégorie (avec son nom et son dossier), un fichier manquant ou en
 trop dans la bibliothèque propre, un affichage mal placé. Une capture d'écran aide beaucoup.
 
-Où sont gardées les données : `%APPDATA%\DrumkitOrganizer` (Windows) ou
-`~/Library/Application Support/DrumkitOrganizer` (Mac) : `settings.json`, `cache.json`, `journal.json`,
+Où sont gardées les données : `%APPDATA%\Twinless` (Windows) ou
+`~/Library/Application Support/Twinless` (Mac) : `settings.json`, `cache.json`, `journal.json`,
 et les mots-clés du tri `categories.txt` et `genres.txt` (modifiables : Réglages > Tri).
 Les supprimer remet le plugin à zéro sans toucher à vos samples.
 
 ## Version autonome (facultatif)
 
-Le zip contient aussi une application (`Drumkit Organizer.exe` sur Windows,
-`Drumkit Organizer.app` sur Mac) qui ouvre la même fenêtre sans Ableton.
+Le zip contient aussi une application (`Twinless.exe` sur Windows,
+`Twinless.app` sur Mac) qui ouvre la même fenêtre sans Ableton.
 Sur Mac, même commande `xattr -dr com.apple.quarantine` sur l'app si macOS la bloque.
 
 ## Mettre à jour

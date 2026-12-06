@@ -52,11 +52,13 @@ namespace theme
     // Dégradé des boutons principaux (bleu → vert → lime).
     juce::ColourGradient mainGradient (juce::Rectangle<float>);
 
-    // Le logo provisoire : carré en dégradé avec quatre petits pads.
+    // Le logo : carré en dégradé avec quatre petits pads.
     void drawLogo (juce::Graphics&, juce::Rectangle<float>);
 
-    // Icônes au trait de la barre latérale et de l'accueil (0 accueil, 1 dossiers, 2 doublons,
-    // 3 tri, 4 carte, 5 journal, 6 réglages, 7 actualiser).
+    // Icônes au trait (0 accueil, 1 dossiers, 2 doublons, 3 tri, 4 carte, 5 journal, 6 réglages,
+    // 7 actualiser, 8 lecture, 9 stop, 10 cœur, 11 cœur plein, 12 historique, 13 bibliothèque,
+    // 14 plus, 15 flèche droite, 16 glisser vers Ableton, 17 loupe, 18 tout voir, 19 moins,
+    // 20 / 21 triangles gauche / droite).
     void drawIcon (juce::Graphics&, int icon, juce::Rectangle<float> box, juce::Colour, float thickness = 1.6f);
 
     juce::String formatBytes (juce::int64);
@@ -80,6 +82,7 @@ namespace theme
         void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
         void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                                juce::Slider::SliderStyle, juce::Slider&) override;
+        void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
         void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                             int thumbStart, int thumbSize, bool over, bool down) override;
         int getDefaultScrollbarWidth() override                              { return 8; }

@@ -23,14 +23,14 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     env:
-      ARTEFACTS: build/DrumkitOrganizer_artefacts/Release
+      ARTEFACTS: build/Twinless_artefacts/Release
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Lire le numéro de version
         shell: bash
-        run: echo "VERSION=$(grep -oE 'project\(DrumkitOrganizer VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')" >> "$GITHUB_ENV"
+        run: echo "VERSION=$(grep -oE 'project\(Twinless VERSION [0-9.]+' CMakeLists.txt | grep -oE '[0-9.]+$')" >> "$GITHUB_ENV"
 
       - name: Configurer
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -49,13 +49,13 @@ jobs:
         run: |
           curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
           unzip -q pluginval.zip
-          pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 300000 "$ARTEFACTS/VST3/Drumkit Organizer.vst3"
+          pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 300000 "$ARTEFACTS/VST3/Twinless.vst3"
 
       - name: Vérifier l'AU (Mac)
         if: runner.os == 'macOS'
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "$ARTEFACTS/AU/Drumkit Organizer.component" ~/Library/Audio/Plug-Ins/Components/
+          cp -R "$ARTEFACTS/AU/Twinless.component" ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aumu Dkor Ypgn
 
@@ -65,31 +65,51 @@ jobs:
         run: |
           Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
           Expand-Archive pluginval.zip -DestinationPath pv
-          .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 300000 "$env:ARTEFACTS/VST3/Drumkit Organizer.vst3"
+          .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 300000 "$env:ARTEFACTS/VST3/Twinless.vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Préparer le zip (Mac)
         if: runner.os == 'macOS'
         run: |
           mkdir -p package
-          cp -R "$ARTEFACTS/VST3/Drumkit Organizer.vst3" "$ARTEFACTS/AU/Drumkit Organizer.component" "$ARTEFACTS/Standalone/Drumkit Organizer.app" package/
+          cp -R "$ARTEFACTS/VST3/Twinless.vst3" "$ARTEFACTS/AU/Twinless.component" "$ARTEFACTS/Standalone/Twinless.app" package/
           codesign --force --deep --sign - package/*
           cp docs/INSTALLATION.md package/
-          ditto -c -k --keepParent package "DrumkitOrganizer-v$VERSION-Mac.zip"
+          ditto -c -k --keepParent package "Twinless-v$VERSION-Mac.zip"
+          # Zip « ancien nom » : lu par la mise à jour intégrée des versions Drumkit Organizer (≤ 2.0).
+          # Même plugin, paquets renommés « Drumkit Organizer » pour que leur installateur les trouve.
+          mkdir -p legacy
+          ditto package/Twinless.vst3 "legacy/Drumkit Organizer.vst3"
+          ditto package/Twinless.component "legacy/Drumkit Organizer.component"
+          cp docs/INSTALLATION.md legacy/
+          ditto -c -k --keepParent legacy "DrumkitOrganizer-v$VERSION-Mac.zip"
 
       - name: Préparer le zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory package | Out-Null
-          Copy-Item -Recurse "$env:ARTEFACTS/VST3/Drumkit Organizer.vst3" package/
-          Copy-Item "$env:ARTEFACTS/Standalone/Drumkit Organizer.exe" package/
+          Copy-Item -Recurse "$env:ARTEFACTS/VST3/Twinless.vst3" package/
+          Copy-Item "$env:ARTEFACTS/Standalone/Twinless.exe" package/
           Copy-Item docs/INSTALLATION.md package/
-          Compress-Archive -Path package/* -DestinationPath "DrumkitOrganizer-v$env:VERSION-Windows.zip"
+          Compress-Archive -Path package/* -DestinationPath "Twinless-v$env:VERSION-Windows.zip"
+          # Zip « ancien nom » pour la mise à jour intégrée des versions Drumkit Organizer (≤ 2.0) :
+          # même plugin, dossier et fichier renommés « Drumkit Organizer.vst3 ».
+          New-Item -ItemType Directory legacy | Out-Null
+          Copy-Item -Recurse "$env:ARTEFACTS/VST3/Twinless.vst3" "legacy/Drumkit Organizer.vst3"
+          Get-ChildItem -Recurse "legacy/Drumkit Organizer.vst3" -Filter "Twinless.vst3" | Where-Object { -not $_.PSIsContainer } | Rename-Item -NewName "Drumkit Organizer.vst3"
+          Copy-Item docs/INSTALLATION.md legacy/
+          Compress-Archive -Path legacy/* -DestinationPath "DrumkitOrganizer-v$env:VERSION-Windows.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DrumkitOrganizer-v${{ env.VERSION }}-${{ matrix.name }}
+          name: Twinless-v${{ env.VERSION }}-${{ matrix.name }}
+          path: Twinless-*.zip
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ancien-nom-${{ matrix.name }}
           path: DrumkitOrganizer-*.zip
           retention-days: 30
 
@@ -110,7 +130,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(grep -oP 'project\(DrumkitOrganizer VERSION \K[0-9.]+' CMakeLists.txt)
+          version=$(grep -oP 'project\(Twinless VERSION \K[0-9.]+' CMakeLists.txt)
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "release" ]; then
             test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME différent de la version $version de CMakeLists.txt"; exit 1; }
@@ -129,7 +149,9 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Drumkit Organizer ${{ steps.version.outputs.tag }}
+          name: Twinless ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: DrumkitOrganizer-*.zip
+          files: |
+            Twinless-*.zip
+            DrumkitOrganizer-*.zip

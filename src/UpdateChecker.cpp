@@ -2,18 +2,22 @@
 
 namespace
 {
-    const juce::String latestReleaseUrl = "https://api.github.com/repos/Yann33320/Ableton-Drumkit-organizer/releases/latest";
+    // Dépôt actuel, puis son futur nom : GitHub redirige l'ancienne adresse après un renommage,
+    // et la seconde sert si la redirection manque.
+    const char* const releaseUrls[] = {
+        "https://api.github.com/repos/Yann33320/Ableton-Drumkit-organizer/releases/latest",
+        "https://api.github.com/repos/Yann33320/Twinless/releases/latest" };
 
    #if JUCE_MAC
-    const juce::String platformAsset = "-Mac.zip";   // ex. DrumkitOrganizer-v1.0.0-Mac.zip
+    const juce::String platformAsset = "-Mac.zip";   // ex. Twinless-v2.8.0-Mac.zip
    #else
-    const juce::String platformAsset = "-Windows.zip";   // ex. DrumkitOrganizer-v1.0.0-Windows.zip
+    const juce::String platformAsset = "-Windows.zip";   // ex. Twinless-v2.8.0-Windows.zip
    #endif
 
     auto requestOptions()
     {
         return juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inAddress)
-                   .withExtraHeaders ("User-Agent: DrumkitOrganizer\r\nAccept: application/vnd.github+json")
+                   .withExtraHeaders ("User-Agent: Twinless\r\nAccept: application/vnd.github+json")
                    .withConnectionTimeoutMs (10000)
                    .withNumRedirectsToFollow (5);
     }
@@ -33,7 +37,7 @@ namespace
     }
 }
 
-UpdateChecker::UpdateChecker() : juce::Thread ("Drumkit Organizer update check") {}
+UpdateChecker::UpdateChecker() : juce::Thread ("Twinless update check") {}
 
 UpdateChecker::~UpdateChecker()
 {
@@ -87,11 +91,22 @@ void UpdateChecker::run()
 void UpdateChecker::doCheck()
 {
     int statusCode = 0;
-    auto stream = juce::URL (latestReleaseUrl).createInputStream (requestOptions().withStatusCode (&statusCode));
+    std::unique_ptr<juce::InputStream> stream;
 
-    // Deuxième essai, plus patient (premier accès réseau lent, Wi-Fi qui se réveille…).
-    if (stream == nullptr && ! threadShouldExit())
-        stream = juce::URL (latestReleaseUrl).createInputStream (requestOptions().withConnectionTimeoutMs (25000).withStatusCode (&statusCode));
+    for (auto* url : releaseUrls)
+    {
+        statusCode = 0;
+        stream = juce::URL (url).createInputStream (requestOptions().withStatusCode (&statusCode));
+
+        // Deuxième essai, plus patient (premier accès réseau lent, Wi-Fi qui se réveille…).
+        if (stream == nullptr && ! threadShouldExit())
+            stream = juce::URL (url).createInputStream (requestOptions().withConnectionTimeoutMs (25000).withStatusCode (&statusCode));
+
+        if (stream != nullptr && statusCode == 200)
+            break;
+        if (statusCode != 404 || threadShouldExit())
+            break;
+    }
 
     if (stream == nullptr || statusCode != 200)
     {
@@ -131,7 +146,7 @@ void UpdateChecker::doCheck()
 
     if (auto* assets = json.getProperty ("assets", {}).getArray())
         for (auto& asset : *assets)
-            if (const auto n = asset.getProperty ("name", {}).toString(); n.startsWith ("DrumkitOrganizer") && n.endsWith (platformAsset))
+            if (const auto n = asset.getProperty ("name", {}).toString(); n.startsWith ("Twinless") && n.endsWith (platformAsset))
                 assetUrl = asset.getProperty ("browser_download_url", {}).toString();
 
     if (assetUrl.isEmpty())
@@ -140,7 +155,7 @@ void UpdateChecker::doCheck()
         return;
     }
 
-    assetName = "DrumkitOrganizer-v" + latest + platformAsset;
+    assetName = "Twinless-v" + latest + platformAsset;
     publish ({ State::available, latest, "v" + latest + juce::String::fromUTF8 (" disponible"), {} });
 }
 

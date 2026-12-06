@@ -130,6 +130,20 @@ void AppState::setUiSounds (bool on)
     sendChangeMessage();
 }
 
+void AppState::setFavourite (const juce::String& path, bool on)
+{
+    if (on) settings.favourites.addIfNotAlreadyThere (path);
+    else    settings.favourites.removeString (path);
+    saveSettings();
+    sendChangeMessage();
+}
+
+void AppState::setLastSeenVersion (const juce::String& v)
+{
+    settings.lastSeenVersion = v;
+    saveSettings();
+}
+
 //==============================================================================
 // Carte des sons
 

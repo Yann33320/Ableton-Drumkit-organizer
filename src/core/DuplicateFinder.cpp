@@ -69,8 +69,11 @@ juce::String typeLabel (GroupType t)
 
 juce::String normaliseName (const juce::String& fileName)
 {
-    auto s = juce::File::createFileWithoutCheckingPath ("/" + fileName).getFileNameWithoutExtension()
-                 .toLowerCase().trim();
+    // Pas de juce::File ici : sous Windows, « / » n'est pas un séparateur et resterait dans le nom.
+    auto s = fileName.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
+    if (s.lastIndexOfChar ('.') > 0)
+        s = s.upToLastOccurrenceOf (".", false, false);
+    s = s.toLowerCase().trim();
 
     if (s.isEmpty())
         s = fileName.toLowerCase().trim();

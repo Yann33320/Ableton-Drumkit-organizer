@@ -6,7 +6,8 @@ namespace
 {
     constexpr int playIdBase   = 700000;
     constexpr int sideWidth    = 300;
-    constexpr int filterHeight = 84;
+    constexpr int chipHeight   = 24;
+    constexpr int minChipWidth = 104;
     constexpr int numSimilar   = 10;
     constexpr float maxZoom    = 40.0f;
     constexpr double hoverSeconds = 0.22;
@@ -79,7 +80,7 @@ MapPage::MapPage (AppState& s) : state (s)
     genreFilter.onChange = [this] { updateFilters(); };
     addAndMakeVisible (genreFilter);
 
-    search.setTextToShowWhenEmpty ("Rechercher un nom…", theme::textDim);
+    search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Rechercher un nom…"), theme::textDim);
     search.setFont (theme::body (13.0f));
     search.onTextChange = [this] { updateFilters(); };
     search.onEscapeKey = [this] { search.clear(); updateFilters(); };
@@ -333,7 +334,12 @@ void MapPage::resized()
 {
     auto r = getLocalBounds();
     side = r.removeFromRight (sideWidth);
-    filterBar = r.removeFromTop (filterHeight);
+    // Pastilles de catégorie : sur une ligne si la place suffit, sinon sur deux.
+    const auto chipsWidth = r.getWidth() - 40 - 54;
+    const auto perRow = chipsWidth / (minChipWidth + 5) >= Category::count ? Category::count : (Category::count + 1) / 2;
+    const auto chipWidth = juce::jmin (130, (chipsWidth - 5 * (perRow - 1)) / perRow);
+    const auto chipRows = (Category::count + perRow - 1) / perRow;
+    filterBar = r.removeFromTop (20 + 30 + 10 + chipRows * (chipHeight + 5));
 
     auto f = filterBar.reduced (20, 10);
     auto top = f.removeFromTop (30);
@@ -341,25 +347,22 @@ void MapPage::resized()
     top.removeFromLeft (10);
     genreFilter.setBounds (top.removeFromLeft (170));
     top.removeFromLeft (14);
-    onlyLibrary.setBounds (top.removeFromLeft (250));
-    zoomFit.setBounds (top.removeFromRight (80));
-    top.removeFromRight (6);
-    zoomIn.setBounds (top.removeFromRight (30));
-    top.removeFromRight (4);
-    zoomOut.setBounds (top.removeFromRight (30));
+    onlyLibrary.setBounds (top.removeFromLeft (260));
 
     f.removeFromTop (10);
-    auto chipRow = f.removeFromTop (24);
-    allChip.setBounds (chipRow.removeFromLeft (48));
-    chipRow.removeFromLeft (6);
-    const auto chipWidth = juce::jlimit (64, 120, (chipRow.getWidth() - 5 * (Category::count - 1)) / Category::count);
-    for (auto* c : chips)
-    {
-        c->setBounds (chipRow.removeFromLeft (chipWidth));
-        chipRow.removeFromLeft (5);
-    }
+    allChip.setBounds (f.getX(), f.getY(), 48, chipHeight);
+    for (int i = 0; i < chips.size(); ++i)
+        chips[i]->setBounds (f.getX() + 54 + (i % perRow) * (chipWidth + 5), f.getY() + (i / perRow) * (chipHeight + 5), chipWidth, chipHeight);
 
     canvas.setBounds (r.reduced (12, 0).withTrimmedBottom (12));
+
+    // Commandes de zoom posées sur la carte, en bas à droite.
+    auto z = canvas.getBounds().reduced (10).removeFromBottom (28);
+    zoomFit.setBounds (z.removeFromRight (84));
+    z.removeFromRight (4);
+    zoomIn.setBounds (z.removeFromRight (30));
+    z.removeFromRight (4);
+    zoomOut.setBounds (z.removeFromRight (30));
 
     auto s = side.reduced (18, 18);
     info = s.removeFromTop (selected >= 0 ? 150 : 110);
@@ -387,7 +390,7 @@ void MapPage::paint (juce::Graphics& g)
     if (selected >= 0 && results != nullptr)
     {
         const auto& s = results->sounds[(size_t) selected];
-        theme::drawLedLabel (g, (float) in.getX(), (float) in.getY() + 8.0f, colourOf (selected), Category::name (categories[(size_t) selected]).toUpperCase());
+        theme::drawLedLabel (g, (float) in.getX(), (float) in.getY() + 8.0f, colourOf (selected), Category::name (categories[(size_t) selected]));
         in.removeFromTop (20);
         g.setColour (theme::text);
         g.setFont (theme::title (18.0f));
@@ -608,6 +611,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
     if (! cacheValid)
         rebuildCache();
 
+    g.setOpacity (1.0f);
     g.drawImage (cache, area, juce::RectanglePlacement::stretchToFit);
 
     const auto& pts = owner.map->points;

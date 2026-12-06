@@ -270,13 +270,13 @@ public:
             auto entry = LibraryBuilder::run (*r, p, out);
             expectEquals (entry.files.size(), 3);
             // Conseillé pour le kick : le WAV 24 bits en 48 kHz (meilleure qualité), copié à l'identique.
-            expect (out.getChildFile ("Kick/Kick 48k.wav").existsAsFile());
-            expect (out.getChildFile ("Kick/Kick A.wav").existsAsFile());   // la caisse claire nommée « Kick A »
-            expect (! out.getChildFile ("Kick/Kick 48k.wav.dko-tmp").exists());
+            expect (out.getChildFile ("Kick/Pack E/Kick 48k.wav").existsAsFile());
+            expect (out.getChildFile ("Kick/Pack F/Kick A.wav").existsAsFile());   // la caisse claire nommée « Kick A »
+            expect (! out.getChildFile ("Kick/Pack E/Kick 48k.wav.dko-tmp").exists());
 
             juce::MemoryBlock original, copy;
             kits.getChildFile ("Pack E/Kick 48k.wav").loadFileAsData (original);
-            out.getChildFile ("Kick/Kick 48k.wav").loadFileAsData (copy);
+            out.getChildFile ("Kick/Pack E/Kick 48k.wav").loadFileAsData (copy);
             expect (original == copy);
 
             beginTest (juce::String::fromUTF8 ("Bibliothèque propre : recréer n'ajoute que les sons manquants"));
@@ -301,7 +301,7 @@ public:
             expect (! keepFlac[(size_t) indexOf ("Pack E/Kick 48k.wav")]);
             expectEquals ((int) std::count (keepFlac.begin(), keepFlac.end(), true), 3);
 
-            // Garder « Kick A.wav » : même nom que la caisse claire dans Kick/, d'où le suffixe _2.
+            // Garder « Kick A.wav » : même nom que la caisse claire, mais chacun dans le dossier de son kit.
             for (auto& [key, value] : decisions)
                 value = "keep:" + kits.getChildFile ("Pack A/Kick A.wav").getFullPathName();
             const auto keepA = LibraryBuilder::selectSounds (*r, decisions);
@@ -310,7 +310,7 @@ public:
             juce::StringArray destinations;
             for (auto& item : collide.toCopy)
                 destinations.add (item.destination);
-            expect (destinations.contains ("Kick/Kick A.wav") && destinations.contains ("Kick/Kick A_2.wav"),
+            expect (destinations.contains ("Kick/Pack A/Kick A.wav") && destinations.contains ("Kick/Pack F/Kick A.wav"),
                     destinations.joinIntoString (", "));
 
             beginTest (juce::String::fromUTF8 ("Journal : annuler supprime exactement les fichiers copiés"));

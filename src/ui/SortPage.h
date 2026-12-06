@@ -52,6 +52,8 @@ private:
     juce::ComboBox genreFilter, kitFilter;
     juce::StringArray kitPaths;                     // dans l'ordre de kitFilter (id - 2)
     juce::TextButton kitGenreButton;
+    juce::TextButton byTypeChip { "Par type" }, byKitChip { "Par drumkit" };
+    bool byKit = false;                             // liste : sons du pad choisi, ou tous les sons rangés par drumkit
     juce::ListBox list { "sons", this };
     juce::TextButton confirmButton, changeAllButton { juce::String::fromUTF8 ("Tout déplacer…") };
     juce::TextButton createButton { juce::String::fromUTF8 ("Créer la bibliothèque propre…") };

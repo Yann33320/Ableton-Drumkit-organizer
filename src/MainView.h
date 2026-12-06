@@ -6,6 +6,7 @@
 #include "ui/DuplicatesPage.h"
 #include "ui/SettingsPage.h"
 #include "ui/SortPage.h"
+#include "ui/MapPage.h"
 #include "ui/JournalPage.h"
 #include "ui/CreateLibraryPanel.h"
 
@@ -26,7 +27,7 @@ public:
     void resized() override;
 
 private:
-    enum Page { library, duplicates, sorting, journal, settings, numPages };
+    enum Page { library, duplicates, sorting, soundMap, journal, settings, numPages };
 
     struct NavButton final : public juce::Button
     {
@@ -53,6 +54,7 @@ private:
     LibraryPage libraryPage;
     DuplicatesPage duplicatesPage;
     SortPage sortPage;
+    MapPage mapPage;
     JournalPage journalPage;
     SettingsPage settingsPage;
     CreateLibraryPanel createPanel;

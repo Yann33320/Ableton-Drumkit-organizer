@@ -2,6 +2,14 @@
 
 namespace theme
 {
+juce::Colour categoryColour (int category)
+{
+    // Kick, Snare, Clap, Hi-hat fermé, Hi-hat ouvert, Cymbale, Tom, Perc, 808, FX, Voix, Non classé
+    static const juce::uint32 colours[] = { 0xffff6b8a, 0xff4fb3ff, 0xffffd166, 0xff2ee6c5, 0xff7ef0ff, 0xffb8e3ff,
+                                            0xffff9a5c, 0xffe07bff, 0xffff4fd8, 0xff9a8cff, 0xff5ce07a, 0xff6c7079 };
+    return juce::Colour (colours[juce::jlimit (0, 11, category)]);
+}
+
 juce::Font title (float size)  { return juce::FontOptions (size, juce::Font::bold).withKerningFactor (-0.01f); }
 juce::Font body (float size)   { return juce::FontOptions (size); }
 juce::Font bold (float size)   { return juce::FontOptions (size, juce::Font::bold); }

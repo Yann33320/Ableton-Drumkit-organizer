@@ -29,7 +29,11 @@ namespace
                 for (int i = 0; i < 4; ++i)
                     p.addRoundedRectangle (x + 1 + (i % 2) * 10, y + 1 + (i / 2) * 10, 8, 8, 1.5f);
                 break;
-            case 3: // Journal : lignes
+            case 3: // Carte : nuage de points
+                for (auto [px, py] : { std::pair { 4, 5 }, { 9, 3 }, { 15, 6 }, { 6, 11 }, { 13, 12 }, { 3, 16 }, { 10, 17 }, { 17, 15 } })
+                    p.addEllipse (x + (float) px - 1.5f, y + (float) py - 1.5f, 3.0f, 3.0f);
+                break;
+            case 4: // Journal : lignes
                 for (int i = 0; i < 4; ++i)
                 {
                     p.startNewSubPath (x + 1, y + 3 + i * 5);
@@ -93,6 +97,7 @@ MainView::MainView (PluginProcessor& p)
       libraryPage (state),
       duplicatesPage (state),
       sortPage (state),
+      mapPage (state),
       journalPage (state),
       settingsPage (state),
       createPanel (state)
@@ -100,7 +105,7 @@ MainView::MainView (PluginProcessor& p)
     setLookAndFeel (&lookAndFeel);
 
     const std::pair<Page, const char*> pages[] = {
-        { library, "Bibliothèque" }, { duplicates, "Doublons" }, { sorting, "Tri" }, { journal, "Journal" }, { settings, "Réglages" } };
+        { library, "Bibliothèque" }, { duplicates, "Doublons" }, { sorting, "Tri" }, { soundMap, "Carte" }, { journal, "Journal" }, { settings, "Réglages" } };
 
     for (auto& [page, label] : pages)
         addAndMakeVisible (nav.add (new NavButton (*this, page, juce::String::fromUTF8 (label))));
@@ -112,7 +117,7 @@ MainView::MainView (PluginProcessor& p)
     addAndMakeVisible (refreshButton);
     addChildComponent (bannerButton);
 
-    for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &journalPage, &settingsPage })
+    for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &mapPage, &journalPage, &settingsPage })
         addChildComponent (page);
 
     addChildComponent (createPanel);
@@ -121,6 +126,12 @@ MainView::MainView (PluginProcessor& p)
     {
         createPanel.setBounds (getLocalBounds());
         createPanel.open();
+    };
+
+    state.onShowOnMapRequested = [this] (int sound)
+    {
+        showPage (soundMap);
+        mapPage.focusSound (sound);
     };
 
     state.addChangeListener (this);
@@ -138,6 +149,7 @@ MainView::MainView (PluginProcessor& p)
 MainView::~MainView()
 {
     state.onCreateLibraryRequested = nullptr;
+    state.onShowOnMapRequested = nullptr;
     state.removeChangeListener (this);
     state.stop();
     setLookAndFeel (nullptr);
@@ -150,6 +162,7 @@ juce::String MainView::pageTitle (Page p) const
         case library:    return juce::String::fromUTF8 ("Bibliothèque");
         case duplicates: return "Doublons";
         case sorting:    return "Tri";
+        case soundMap:   return "Carte";
         case journal:    return "Journal";
         case settings:   return juce::String::fromUTF8 ("Réglages");
         case numPages:   break;
@@ -160,7 +173,7 @@ juce::String MainView::pageTitle (Page p) const
 void MainView::showPage (Page p)
 {
     current = p;
-    juce::Component* pages[] = { &libraryPage, &duplicatesPage, &sortPage, &journalPage, &settingsPage };
+    juce::Component* pages[] = { &libraryPage, &duplicatesPage, &sortPage, &mapPage, &journalPage, &settingsPage };
 
     for (int i = 0; i < numPages; ++i)
         pages[i]->setVisible (i == (int) p);
@@ -233,7 +246,7 @@ void MainView::resized()
     createPanel.setBounds (getLocalBounds());
 
     content = r;
-    for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &journalPage, &settingsPage })
+    for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &mapPage, &journalPage, &settingsPage })
         page->setBounds (content);
 }
 

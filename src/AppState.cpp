@@ -17,6 +17,23 @@ AppState::AppState (PreviewPlayer& p)
         results = std::move (r);
         updateSort();
 
+        // Mêmes sons qu'avant (seuil changé, réouverture) : la carte reste valable.
+        if (map != nullptr && map->source != results && map->source->sounds.size() == results->sounds.size())
+        {
+            bool same = true;
+            for (size_t i = 0; i < results->sounds.size() && same; ++i)
+                same = results->sounds[i].path == map->source->sounds[i].path
+                    && results->sounds[i].modTime == map->source->sounds[i].modTime
+                    && results->sounds[i].fileSize == map->source->sounds[i].fileSize;
+
+            if (same)
+            {
+                auto copy = std::make_shared<MapData> (*map);
+                copy->source = results;
+                map = copy;
+            }
+        }
+
         if (! results->fromCache)
         {
             settings.lastScan = results->finishedAt;
@@ -36,7 +53,9 @@ AppState::AppState (PreviewPlayer& p)
 AppState::~AppState()
 {
     buildStop.store (true);
+    mapStop.store (true);
     builder.removeAllJobs (true, 10000);
+    mapper.removeAllJobs (true, 10000);
     alive->store (false);
     player.stop();
     clipLoader.removeAllJobs (true, 5000);
@@ -102,6 +121,103 @@ void AppState::setReduceAnimations (bool r)
     settings.reduceAnimations = r;
     saveSettings();
     sendChangeMessage();
+}
+
+void AppState::setUiSounds (bool on)
+{
+    settings.uiSounds = on;
+    saveSettings();
+    sendChangeMessage();
+}
+
+//==============================================================================
+// Carte des sons
+
+std::shared_ptr<const MapData> AppState::getMap() const
+{
+    return map != nullptr && map->source == results ? map : nullptr;
+}
+
+void AppState::requestMap()
+{
+    if (results == nullptr || getMap() != nullptr || mapRequestedFor == results)
+        return;
+
+    mapRequestedFor = results;
+    mapStop.store (true);
+    mapper.removeAllJobs (true, 10000);
+    mapStop.store (false);
+    mapping.store (true);
+    mapProgress.store (0.0f);
+    sendChangeMessage();
+
+    auto source = results;
+    auto flag = alive;
+
+    mapper.addJob ([this, source, flag]
+    {
+        auto data = std::make_shared<MapData>();
+        data->source = source;
+        data->portraits.reserve (source->sounds.size());
+
+        for (auto& s : source->sounds)
+            data->portraits.push_back (SoundMap::describe (s));
+
+        data->points = SoundMap::layout (data->portraits,
+                                         [this] { return mapStop.load(); },
+                                         [this] (float p) { mapProgress.store (p); });
+        const auto complete = data->points.size() == source->sounds.size();
+
+        juce::MessageManager::callAsync ([this, data, complete, flag]
+        {
+            if (! flag->load())
+                return;
+
+            if (complete)
+                map = data;
+
+            if (mapRequestedFor == data->source)
+            {
+                mapping.store (false);
+                if (! complete)
+                    mapRequestedFor = nullptr;
+            }
+
+            sendChangeMessage();
+        });
+    });
+}
+
+std::vector<SoundMap::Neighbour> AppState::similarTo (int sound, int k, bool onlyLibrary) const
+{
+    const auto m = getMap();
+
+    if (m == nullptr || ! juce::isPositiveAndBelow (sound, (int) m->portraits.size()) || m->portraits[(size_t) sound].empty())
+        return {};
+
+    const auto& sounds = m->source->sounds;
+    const auto& target = m->portraits[(size_t) sound];
+    std::vector<std::pair<float, int>> all;
+
+    for (int i = 0; i < (int) sounds.size(); ++i)
+    {
+        if (i == sound || m->portraits[(size_t) i].empty())
+            continue;
+        if (sounds[(size_t) i].exactHash != 0 && sounds[(size_t) i].exactHash == sounds[(size_t) sound].exactHash)
+            continue;
+        if (onlyLibrary && ! isInLibrary (i))
+            continue;
+
+        all.push_back ({ SoundMap::distance (target, m->portraits[(size_t) i]), i });
+    }
+
+    const auto count = juce::jmin (k, (int) all.size());
+    std::partial_sort (all.begin(), all.begin() + count, all.end());
+
+    std::vector<SoundMap::Neighbour> out;
+    for (int i = 0; i < count; ++i)
+        out.push_back ({ all[(size_t) i].second, SoundMap::closeness (all[(size_t) i].first) });
+    return out;
 }
 
 AppState::Status AppState::statusOf (const DuplicateGroup& g) const

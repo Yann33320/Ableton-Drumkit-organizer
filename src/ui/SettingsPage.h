@@ -21,6 +21,7 @@ private:
     AppState& state;
     juce::Slider threshold { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::ToggleButton reduceAnimations { juce::String::fromUTF8 ("Réduire les animations") };
+    juce::ToggleButton uiSounds { juce::String::fromUTF8 ("Petit son au survol de la carte") };
     juce::TextButton fullScanButton { "Lancer un scan complet" };
     juce::TextButton updateButton { juce::String::fromUTF8 ("Vérifier les mises à jour") };
     juce::String updateText;

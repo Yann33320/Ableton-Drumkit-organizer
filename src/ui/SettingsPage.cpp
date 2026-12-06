@@ -31,6 +31,10 @@ SettingsPage::SettingsPage (AppState& s) : state (s)
     reduceAnimations.onClick = [this] { state.setReduceAnimations (reduceAnimations.getToggleState()); };
     addAndMakeVisible (reduceAnimations);
 
+    uiSounds.setToggleState (state.getSettings().uiSounds, juce::dontSendNotification);
+    uiSounds.onClick = [this] { state.setUiSounds (uiSounds.getToggleState()); };
+    addAndMakeVisible (uiSounds);
+
     fullScanButton.onClick = [this] { state.fullScan(); };
     addAndMakeVisible (fullScanButton);
 
@@ -106,7 +110,7 @@ void SettingsPage::resized()
         r.removeFromLeft (16);
     auto right = twoColumns ? r : left;
 
-    detectionBlock = left.removeFromTop (140);
+    detectionBlock = left.removeFromTop (170);
     left.removeFromTop (14);
     sortBlock = left.removeFromTop (120);
     left.removeFromTop (14);
@@ -121,6 +125,7 @@ void SettingsPage::resized()
     sliderRow.removeFromRight (70);
     threshold.setBounds (sliderRow);
     reduceAnimations.setBounds (d.removeFromTop (30).withWidth (260));
+    uiSounds.setBounds (d.removeFromTop (30).withWidth (300));
 
     auto sortButtons = sortBlock.reduced (18, 14).removeFromBottom (32);
     categoriesButton.setBounds (sortButtons.removeFromLeft (190));

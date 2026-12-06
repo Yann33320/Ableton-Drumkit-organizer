@@ -49,6 +49,7 @@ Settings loadSettings (const juce::File& folder)
 
     s.threshold = juce::jlimit (50.0f, 100.0f, (float) (double) json.getProperty ("threshold", 90.0));
     s.reduceAnimations = (bool) json.getProperty ("reduceAnimations", false);
+    s.uiSounds = (bool) json.getProperty ("uiSounds", true);
     s.lastScan = (juce::int64) json.getProperty ("lastScan", 0);
 
     if (auto* d = json.getProperty ("decisions", {}).getDynamicObject())
@@ -81,6 +82,7 @@ bool saveSettings (const juce::File& folder, const Settings& s)
     root->setProperty ("folders", folders);
     root->setProperty ("threshold", s.threshold);
     root->setProperty ("reduceAnimations", s.reduceAnimations);
+    root->setProperty ("uiSounds", s.uiSounds);
     root->setProperty ("lastScan", s.lastScan);
     root->setProperty ("decisions", juce::var (decisions));
 

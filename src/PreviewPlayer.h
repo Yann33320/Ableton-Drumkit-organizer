@@ -16,6 +16,10 @@ public:
     void play (const juce::AudioBuffer<float>& buffer, double bufferRate, double startSeconds, int id);
     void stop();
 
+    // Petit « tic » d'interface (survol d'un point de la carte), mixé par-dessus le son en cours.
+    // pitch : 0 à 1, fait varier légèrement la hauteur selon le point.
+    void tick (float pitch);
+
     void render (juce::AudioBuffer<float>& output, int startSample, int numSamples) noexcept;
 
     bool isPlaying() const                { return playing.load(); }
@@ -35,4 +39,7 @@ private:
     std::atomic<juce::int64> position { 0 };
     std::atomic<bool> playing { false };
     std::atomic<int> playingId { -1 };
+
+    std::shared_ptr<juce::AudioBuffer<float>> tickSound;   // même règle de partage que voice
+    std::atomic<juce::int64> tickPosition { -1 };
 };

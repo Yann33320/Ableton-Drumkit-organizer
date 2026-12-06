@@ -18,6 +18,10 @@ namespace theme
     inline const juce::Colour amber      { 0xffffb020 };
     inline const juce::Colour violet     { 0xff8f7cff };
 
+    // Couleurs des catégories (carte des sons), choisies pour ne pas se confondre
+    // avec les LED de statut (rouge, ambre, violet) ni avec le lime de sélection.
+    juce::Colour categoryColour (int category);
+
     constexpr float radius = 6.0f;
     constexpr float smallRadius = 4.0f;
 

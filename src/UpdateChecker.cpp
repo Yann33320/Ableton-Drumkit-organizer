@@ -5,9 +5,9 @@ namespace
     const juce::String latestReleaseUrl = "https://api.github.com/repos/Yann33320/Ableton-Drumkit-organizer/releases/latest";
 
    #if JUCE_MAC
-    const juce::String platformAsset = "DrumkitOrganizer-Mac.zip";
+    const juce::String platformAsset = "-Mac.zip";   // ex. DrumkitOrganizer-v1.0.0-Mac.zip
    #else
-    const juce::String platformAsset = "DrumkitOrganizer-Windows.zip";
+    const juce::String platformAsset = "-Windows.zip";   // ex. DrumkitOrganizer-v1.0.0-Windows.zip
    #endif
 
     auto requestOptions()
@@ -118,7 +118,7 @@ void UpdateChecker::doCheck()
 
     if (auto* assets = json.getProperty ("assets", {}).getArray())
         for (auto& asset : *assets)
-            if (asset.getProperty ("name", {}).toString() == platformAsset)
+            if (const auto n = asset.getProperty ("name", {}).toString(); n.startsWith ("DrumkitOrganizer") && n.endsWith (platformAsset))
                 assetUrl = asset.getProperty ("browser_download_url", {}).toString();
 
     if (assetUrl.isEmpty())
@@ -127,7 +127,7 @@ void UpdateChecker::doCheck()
         return;
     }
 
-    assetName = "DrumkitOrganizer-v" + latest + (platformAsset.contains ("Mac") ? "-Mac.zip" : "-Windows.zip");
+    assetName = "DrumkitOrganizer-v" + latest + platformAsset;
     publish ({ State::available, latest, "v" + latest + juce::String::fromUTF8 (" disponible"), {} });
 }
 

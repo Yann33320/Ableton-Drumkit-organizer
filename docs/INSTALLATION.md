@@ -7,7 +7,7 @@ n'écrit que dans le nouveau dossier « bibliothèque propre » que vous choisis
 ## 1. Télécharger
 
 Page des versions : https://github.com/Yann33320/Ableton-Drumkit-organizer/releases
-Télécharger `DrumkitOrganizer-Windows.zip` ou `DrumkitOrganizer-Mac.zip` de la dernière version
+Télécharger `DrumkitOrganizer-vX.Y.Z-Windows.zip` ou `DrumkitOrganizer-vX.Y.Z-Mac.zip` de la dernière version
 (aucun compte GitHub nécessaire), puis le dézipper.
 
 Versions de développement (compte GitHub nécessaire) : onglet **Actions** du dépôt,

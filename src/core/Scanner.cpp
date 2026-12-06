@@ -219,7 +219,7 @@ ChangeReport ScanEngine::checkChanges (const juce::StringArray& folders, const s
 
 //==============================================================================
 Scanner::Scanner (juce::File folder)
-    : juce::Thread ("Drumkit Organizer scan"), dataFolder (std::move (folder))
+    : juce::Thread ("Twinless scan"), dataFolder (std::move (folder))
 {
     startThread (juce::Thread::Priority::low);
 }

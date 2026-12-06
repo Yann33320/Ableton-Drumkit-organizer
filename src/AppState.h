@@ -56,6 +56,11 @@ public:
     void setReduceAnimations (bool);
     void setUiSounds (bool);
 
+    // Favoris (cœur sur la carte) et dernière version vue (« Quoi de neuf »).
+    bool isFavourite (const juce::String& path) const              { return settings.favourites.contains (path); }
+    void setFavourite (const juce::String& path, bool);
+    void setLastSeenVersion (const juce::String&);
+
     // Décisions sur les groupes (rien n'est copié ni supprimé à ce stade)
     enum class Status { toCheck, keepOne, keepAll };
     Status statusOf (const dko::DuplicateGroup&) const;
@@ -140,15 +145,15 @@ private:
     juce::String lastBuildId;
     std::atomic<bool> building { false }, buildStop { false };
     dko::LibraryBuilder::Progress buildProgress;
-    juce::ThreadPool builder { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer copie").withNumberOfThreads (1) };
+    juce::ThreadPool builder { juce::ThreadPoolOptions{}.withThreadName ("Twinless copie").withNumberOfThreads (1) };
 
     std::shared_ptr<const MapData> map;
     std::shared_ptr<const dko::ScanResults> mapRequestedFor;
     std::atomic<bool> mapping { false }, mapStop { false };
     std::atomic<float> mapProgress { 0.0f };
-    juce::ThreadPool mapper { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer carte").withNumberOfThreads (1) };
+    juce::ThreadPool mapper { juce::ThreadPoolOptions{}.withThreadName ("Twinless carte").withNumberOfThreads (1) };
 
-    juce::ThreadPool clipLoader { juce::ThreadPoolOptions{}.withThreadName ("Drumkit Organizer audio").withNumberOfThreads (1) };
+    juce::ThreadPool clipLoader { juce::ThreadPoolOptions{}.withThreadName ("Twinless audio").withNumberOfThreads (1) };
     std::map<juce::String, std::shared_ptr<const AudioClip>> clips;
     juce::AudioFormatManager formats;
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);

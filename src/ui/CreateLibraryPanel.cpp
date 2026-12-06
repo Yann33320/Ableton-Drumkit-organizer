@@ -9,7 +9,7 @@ namespace
     juce::File defaultOutput()
     {
         return juce::File::getSpecialLocation (juce::File::userMusicDirectory)
-                   .getChildFile (juce::String::fromUTF8 ("Bibliothèque propre (Drumkit Organizer)"));
+                   .getChildFile (juce::String::fromUTF8 ("Bibliothèque propre (Twinless)"));
     }
 }
 

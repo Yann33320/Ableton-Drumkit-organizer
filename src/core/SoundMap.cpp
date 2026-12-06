@@ -383,6 +383,26 @@ std::vector<Point> layout (const std::vector<std::vector<float>>& portraits,
         }
     }
 
+    // Comble les écarts inutiles entre les groupes (2.8) : chaque axe est rapproché en partie
+    // d'une répartition régulière, sans changer l'ordre des points. Les voisins restent voisins.
+    {
+        constexpr float evenness = 0.35f;
+        std::vector<int> order ((size_t) n);
+        for (auto* axis : { &x, &y })
+        {
+            auto& v = *axis;
+            std::iota (order.begin(), order.end(), 0);
+            std::stable_sort (order.begin(), order.end(), [&v] (int a, int b) { return v[(size_t) a] < v[(size_t) b]; });
+            const auto lo = v[(size_t) order.front()], hi = v[(size_t) order.back()];
+            for (int r = 0; r < n; ++r)
+            {
+                const auto target = lo + (hi - lo) * ((float) r + 0.5f) / (float) n;
+                auto& value = v[(size_t) order[(size_t) r]];
+                value = value + (target - value) * evenness;
+            }
+        }
+    }
+
     // Recadrage dans [0,04 ; 0,96], proportions gardées.
     float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
     for (int p = 0; p < n; ++p)

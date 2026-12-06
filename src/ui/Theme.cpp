@@ -139,6 +139,79 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
                 p.lineTo (12 + 9.5f * std::cos (a), 12 + 9.5f * std::sin (a));
             }
             break;
+        case 8: // Lecture : triangle (plein)
+        {
+            juce::Path t; t.addTriangle (8, 5, 8, 19, 19, 12);
+            t.applyTransform (juce::AffineTransform::scale (juce::jmin (box.getWidth(), box.getHeight()) / 24.0f).translated (box.getX(), box.getY()));
+            g.setColour (c); g.fillPath (t);
+            return;
+        }
+        case 9: // Stop : carré (plein)
+            g.setColour (c);
+            g.fillRoundedRectangle (box.withSizeKeepingCentre (box.getWidth() * 0.46f, box.getHeight() * 0.46f), 2.0f);
+            return;
+        case 10: // Cœur
+            p.startNewSubPath (12, 20);
+            p.cubicTo (4, 14, 2, 10, 4, 6.5f); p.cubicTo (6, 3.5f, 10, 3.5f, 12, 7);
+            p.cubicTo (14, 3.5f, 18, 3.5f, 20, 6.5f); p.cubicTo (22, 10, 20, 14, 12, 20);
+            p.closeSubPath();
+            break;
+        case 11: // Cœur plein
+        {
+            juce::Path h;
+            h.startNewSubPath (12, 20);
+            h.cubicTo (4, 14, 2, 10, 4, 6.5f); h.cubicTo (6, 3.5f, 10, 3.5f, 12, 7);
+            h.cubicTo (14, 3.5f, 18, 3.5f, 20, 6.5f); h.cubicTo (22, 10, 20, 14, 12, 20);
+            h.closeSubPath();
+            h.applyTransform (juce::AffineTransform::scale (juce::jmin (box.getWidth(), box.getHeight()) / 24.0f).translated (box.getX(), box.getY()));
+            g.setColour (c); g.fillPath (h);
+            return;
+        }
+        case 12: // Historique : horloge
+            p.addEllipse (3.5f, 3.5f, 17, 17);
+            p.startNewSubPath (12, 7.5f); p.lineTo (12, 12); p.lineTo (15.5f, 14);
+            break;
+        case 13: // Bibliothèque : livres
+            p.startNewSubPath (4, 4); p.lineTo (4, 20);
+            p.startNewSubPath (8.5f, 4); p.lineTo (8.5f, 20);
+            p.startNewSubPath (13, 5); p.lineTo (19.5f, 19);
+            break;
+        case 14: // Plus
+            p.startNewSubPath (12, 5); p.lineTo (12, 19);
+            p.startNewSubPath (5, 12); p.lineTo (19, 12);
+            break;
+        case 15: // Flèche vers la droite
+            p.startNewSubPath (5, 12); p.lineTo (19, 12);
+            p.startNewSubPath (13, 6); p.lineTo (19, 12); p.lineTo (13, 18);
+            break;
+        case 16: // Glisser vers Ableton : flèche vers le bas dans un plateau
+            p.startNewSubPath (12, 3.5f); p.lineTo (12, 14);
+            p.startNewSubPath (7.5f, 9.5f); p.lineTo (12, 14); p.lineTo (16.5f, 9.5f);
+            p.startNewSubPath (4, 15); p.lineTo (4, 20); p.lineTo (20, 20); p.lineTo (20, 15);
+            break;
+        case 17: // Loupe
+            p.addEllipse (4, 4, 12, 12);
+            p.startNewSubPath (14.5f, 14.5f); p.lineTo (20, 20);
+            break;
+        case 18: // Tout voir : flèches vers les coins
+            p.startNewSubPath (14, 4); p.lineTo (20, 4); p.lineTo (20, 10);
+            p.startNewSubPath (20, 4); p.lineTo (13, 11);
+            p.startNewSubPath (10, 20); p.lineTo (4, 20); p.lineTo (4, 14);
+            p.startNewSubPath (4, 20); p.lineTo (11, 13);
+            break;
+        case 19: // Moins
+            p.startNewSubPath (5, 12); p.lineTo (19, 12);
+            break;
+        case 20: // Flèche gauche (triangle plein)
+        case 21: // Flèche droite (triangle plein)
+        {
+            juce::Path t;
+            if (icon == 20) t.addTriangle (16, 6, 16, 18, 7, 12);
+            else            t.addTriangle (8, 6, 8, 18, 17, 12);
+            t.applyTransform (juce::AffineTransform::scale (juce::jmin (box.getWidth(), box.getHeight()) / 24.0f).translated (box.getX(), box.getY()));
+            g.setColour (c); g.fillPath (t);
+            return;
+        }
         default: // Actualiser : flèche circulaire
             p.addCentredArc (12, 12, 7, 7, 0.0f, 0.5f, juce::MathConstants<float>::twoPi - 0.3f, true);
             p.startNewSubPath (19.5f, 3.5f); p.lineTo (19.5f, 8.0f); p.lineTo (15.0f, 8.0f);
@@ -325,9 +398,61 @@ void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
     g.drawText (b.getButtonText(), r.withTrimmedLeft (6.0f), juce::Justification::centredLeft, true);
 }
 
-void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
-                                    juce::Slider::SliderStyle, juce::Slider& s)
+void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s)
 {
+    // Bouton rond du séquenceur : anneau fin, arc coloré (depuis le milieu si « bipolar »), point blanc.
+    const auto colour = s.getProperties().contains ("colour") ? juce::Colour ((juce::uint32) (juce::int64) s.getProperties()["colour"]) : accent;
+    const auto bipolar = (bool) s.getProperties()["bipolar"];
+    const auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
+    const auto radiusK = juce::jmin (r.getWidth(), r.getHeight()) * 0.5f;
+    const auto c = r.getCentre();
+    const auto angle = start + pos * (end - start);
+    const auto from = bipolar ? (start + end) * 0.5f : start;
+
+    juce::Path ring;
+    ring.addCentredArc (c.x, c.y, radiusK, radiusK, 0.0f, start, end, true);
+    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.strokePath (ring, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    if (std::abs (angle - from) > 0.01f)
+    {
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, radiusK, radiusK, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+        g.setColour (s.isEnabled() ? colour : textDim);
+        g.strokePath (arc, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    const auto dot = c.getPointOnCircumference (radiusK, angle);
+    g.setColour (juce::Colours::white);
+    g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (dot));
+}
+
+void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float minPos, float maxPos,
+                                    juce::Slider::SliderStyle style, juce::Slider& s)
+{
+    if (s.getProperties().contains ("colour"))
+    {
+        // Petite glissière du séquenceur (filtre, envois, swing) : trait fin, depuis le milieu si « bipolar ».
+        const auto colour = juce::Colour ((juce::uint32) (juce::int64) s.getProperties()["colour"]);
+        const auto bipolar = (bool) s.getProperties()["bipolar"];
+        const auto cy = (float) y + (float) h * 0.5f;
+        const juce::Rectangle<float> line ((float) x, cy - 1.0f, (float) w, 2.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.fillRoundedRectangle (line, 1.0f);
+        const auto origin = bipolar ? line.getCentreX() : line.getX();
+        g.setColour (s.isEnabled() ? colour : textDim);
+        g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (origin, pos), cy - 1.0f, std::abs (pos - origin), 2.0f), 1.0f);
+        if (bipolar)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.fillRect (line.getCentreX() - 0.5f, cy - 4.0f, 1.0f, 8.0f);
+        }
+        g.setColour (juce::Colours::white);
+        g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ pos, cy }));
+        juce::ignoreUnused (minPos, maxPos, style);
+        return;
+    }
+
     const auto cy = (float) y + (float) h * 0.5f;
     const juce::Rectangle<float> track ((float) x, cy - 2.0f, (float) w, 4.0f);
 

@@ -1,0 +1,115 @@
+#pragma once
+
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_data_structures/juce_data_structures.h>
+
+// Le kit du séquenceur (Twinless 2.8) : pistes, réglages de chaque piste, patterns A, B, C…,
+// ordre de lecture libre, accentuation, effets. Aucune dépendance à l'interface :
+// la même structure est sauvegardée dans le projet Ableton, dans un fichier .twinless,
+// sert à l'annulation (Ctrl/Cmd+Z) et est lue par le moteur audio.
+namespace dko
+{
+struct Track
+{
+    int id = 0;                    // identifiant stable (ne change pas quand on réordonne)
+    juce::String name;
+    juce::String sample;           // chemin du son, vide = piste vide
+    int category = 11;             // catégorie du son (couleur), voir Category::Id
+
+    bool mute = false, solo = false;
+    float level = 60.0f / 66.0f;   // 0..1, 0 dB par défaut (voir gainOf)
+    float pan = 0.0f;              // -1 gauche .. +1 droite
+    float attack = 0.0f;           // 0..1 → 0..100 ms
+    float decay = 1.0f;            // 0..1, 1 = le son entier
+    float curve = 0.5f;            // forme de la chute : 0 douce .. 1 sèche
+    float pitch = 0.0f;            // demi-tons, -24..+24
+    float tone = 0.0f;             // -1 sourd .. +1 brillant
+    float filter = 0.0f;           // -1 passe-bas .. 0 neutre .. +1 passe-haut
+    float velSens = 0.5f;          // 0 : vélocité ignorée .. 1 : pleine
+    bool reverse = false;
+    int choke = 0;                 // groupe de coupure, 0 = aucun, 1..4
+    float send1 = 0.0f, send2 = 0.0f;
+    float swing = 0.0f;            // 0..1 : retard des doubles-croches paires (jusqu'à une demi-case)
+    float nudge = 0.0f;            // -1..1 → -25..+25 ms
+    int note = 36;                 // note MIDI qui déclenche la piste, et note des clips exportés
+    int output = 0;                // 0 = sortie principale, n = sortie séparée n (1..16)
+
+    std::vector<std::vector<float>> steps;   // [pattern][case] = vélocité 0..1 (0 = vide)
+
+    float stepAt (int pattern, int step) const;
+    static float gainOf (float level);       // 0..1 → gain linéaire (-60 dB .. +6 dB)
+};
+
+struct Pattern
+{
+    int length = 16;               // nombre de cases (doubles-croches)
+};
+
+struct Kit
+{
+    static constexpr int maxSteps = 64;
+    static constexpr int maxTracks = 128;
+    static constexpr int numOutputs = 16;        // sorties séparées « Piste 1..16 »
+    static constexpr int defaultTracks = 8;      // validé par Yann
+
+    juce::String name { "Nouveau kit" };
+    double tempo = 120.0;
+    bool sync = true;                            // suivre le tempo et la lecture d'Ableton
+    int beatsPerBar = 4, beatUnit = 4;           // mesure (sert au regroupement des cases)
+
+    std::vector<Pattern> patterns;               // A, B, C…
+    std::vector<int> chain;                      // ordre de lecture (indices de patterns) ; vide = pattern affiché en boucle
+    int editPattern = 0;                         // pattern affiché dans le séquenceur
+    std::vector<Track> tracks;
+    int nextId = 1;
+
+    std::vector<float> accent;                   // une valeur 0..1 par case
+    float accentAmount = 0.0f;                   // 0 : sans effet .. 1 : pleine profondeur
+
+    struct Fx
+    {
+        juce::String path, name, state;          // plugin chargé (fichier, nom affiché, état en base64)
+        float ret = 1.0f;                        // niveau de retour
+        bool separate = false;                   // retour sur sa propre sortie (« FX 1 » / « FX 2 »)
+    };
+    std::array<Fx, 2> fx;
+
+    // Kit de départ : 8 pistes vides nommées comme un kit classique, pattern A de 16 cases.
+    static Kit makeDefault();
+
+    // Lettres des patterns : A..Z, puis AA, AB…
+    static juce::String patternName (int index);
+
+    // Initiales d'une piste : « Kick 2 » → K2, « HH fermé » → HF, « Snare » → SN.
+    static juce::String initials (const juce::String& name);
+
+    // Ajouts et retraits qui gardent toutes les pistes cohérentes.
+    Track& addTrack (const juce::String& name = {}, int category = 11);
+    void removeTrack (int index);
+    void moveTrack (int from, int to);
+    int addPattern (int copyFrom = -1);          // renvoie l'indice du nouveau pattern
+    void removePattern (int index);
+    int indexOfTrack (int id) const;
+
+    // Lecture : une case absolue (depuis le début du morceau) → pattern et case dans le pattern.
+    struct Position { int chainIndex = 0, pattern = 0, step = 0; };
+    int totalSteps() const;                      // longueur d'un tour complet de l'ordre de lecture
+    Position locate (juce::int64 absoluteStep) const;
+    float accentAt (int step) const;             // multiplicateur de vélocité (1 = sans effet)
+
+    // Courbes d'accentuation de départ (modifiables ensuite à la main) : 0 plat, 1 sinus,
+    // 2 triangle, 3 rampe montante, 4 rampe descendante. period = cases par cycle.
+    void applyAccentShape (int shape, int period);
+
+    // Sauvegarde : projet Ableton, fichier .twinless, annulation.
+    juce::ValueTree toTree() const;
+    static Kit fromTree (const juce::ValueTree&);
+    juce::String toXml() const;
+    static bool fromXml (const juce::String&, Kit&);
+
+    // Export d'une piste (ou de tout le kit si track < 0) en clip MIDI : l'ordre de lecture
+    // complet (ou le pattern affiché si l'ordre est vide), accentuation et décalages compris.
+    juce::MidiMessageSequence toMidi (int track) const;
+    juce::MemoryBlock toMidiFile (int track) const;
+};
+} // namespace dko

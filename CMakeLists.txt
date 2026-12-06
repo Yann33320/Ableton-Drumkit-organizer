@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(DrumkitOrganizer VERSION 2.0.0)
+project(Twinless VERSION 2.8.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,13 +25,15 @@ else()
     set(PLUGIN_FORMATS VST3 Standalone)
 endif()
 
-juce_add_plugin(DrumkitOrganizer
+# Nom : Twinless (anciennement Drumkit Organizer). Les codes Ypgn / Dkor ne changent JAMAIS :
+# c'est grâce à eux qu'Ableton retrouve le plugin dans les projets existants.
+juce_add_plugin(Twinless
     COMPANY_NAME "Yann Pigeonneau"
     BUNDLE_ID "com.yannpigeonneau.drumkitorganizer"
     PLUGIN_MANUFACTURER_CODE Ypgn
     PLUGIN_CODE Dkor
     FORMATS ${PLUGIN_FORMATS}
-    PRODUCT_NAME "Drumkit Organizer"
+    PRODUCT_NAME "Twinless"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -50,6 +52,7 @@ set(CORE_SOURCES
     src/core/Classifier.cpp
     src/core/LibraryBuilder.cpp
     src/core/SoundMap.cpp
+    src/core/Kit.cpp
     src/SelfUpdate.cpp)
 
 set(CORE_DEFINITIONS
@@ -57,7 +60,7 @@ set(CORE_DEFINITIONS
     JUCE_USE_FLAC=1
     JUCE_USE_OGGVORBIS=1)
 
-target_sources(DrumkitOrganizer
+target_sources(Twinless
     PRIVATE
         ${CORE_SOURCES}
         src/PluginProcessor.cpp
@@ -65,7 +68,12 @@ target_sources(DrumkitOrganizer
         src/AppState.cpp
         src/UpdateChecker.cpp
         src/MainView.cpp
+        src/SequencerEngine.cpp
+        src/KitModel.cpp
         src/ui/Theme.cpp
+        src/ui/LibrarySpace.cpp
+        src/ui/TrackColumn.cpp
+        src/ui/SequencerPage.cpp
         src/ui/WaveformView.cpp
         src/ui/HomePage.cpp
         src/ui/LibraryPage.cpp
@@ -76,14 +84,16 @@ target_sources(DrumkitOrganizer
         src/ui/JournalPage.cpp
         src/ui/CreateLibraryPanel.cpp)
 
-target_compile_definitions(DrumkitOrganizer
+target_compile_definitions(Twinless
     PUBLIC
         ${CORE_DEFINITIONS}
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0)
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_AU=1)
 
-target_link_libraries(DrumkitOrganizer
+target_link_libraries(Twinless
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
@@ -92,21 +102,22 @@ target_link_libraries(DrumkitOrganizer
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
-# Tests automatiques du moteur : ctest (ou lancer DrumkitOrganizerTests directement).
+# Tests automatiques du moteur : ctest (ou lancer TwinlessTests directement).
 option(DKO_BUILD_TESTS "Compiler les tests" ON)
 
 if(DKO_BUILD_TESTS)
     enable_testing()
-    juce_add_console_app(DrumkitOrganizerTests PRODUCT_NAME "DrumkitOrganizerTests")
-    target_sources(DrumkitOrganizerTests PRIVATE ${CORE_SOURCES} tests/CoreTests.cpp)
-    target_compile_definitions(DrumkitOrganizerTests PRIVATE ${CORE_DEFINITIONS})
-    target_link_libraries(DrumkitOrganizerTests
+    juce_add_console_app(TwinlessTests PRODUCT_NAME "TwinlessTests")
+    target_sources(TwinlessTests PRIVATE ${CORE_SOURCES} src/SequencerEngine.cpp tests/CoreTests.cpp)
+    target_compile_definitions(TwinlessTests PRIVATE ${CORE_DEFINITIONS})
+    target_link_libraries(TwinlessTests
         PRIVATE
             juce::juce_audio_formats
+            juce::juce_data_structures
             juce::juce_dsp
             juce::juce_events
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
-    add_test(NAME moteur COMMAND DrumkitOrganizerTests)
+    add_test(NAME moteur COMMAND TwinlessTests)
 endif()

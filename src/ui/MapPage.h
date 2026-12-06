@@ -1,7 +1,8 @@
 #pragma once
 
-#include "Theme.h"
+#include "Widgets.h"
 #include "../AppState.h"
+#include "../KitModel.h"
 
 // Page Carte (v2) : chaque son est une LED, rapprochée des sons qui lui ressemblent et
 // colorée par catégorie. Survol : le point s'anime avec un petit son d'interface.
@@ -19,8 +20,19 @@ public:
     void resized() override;
     void visibilityChanged() override;
 
+    bool keyPressed (const juce::KeyPress&) override;
+
     // Depuis une autre page : sélectionne le son et centre la carte dessus.
     void focusSound (int sound);
+
+    // 2.8 : pistes du séquenceur (points nommés sur la carte, flèches de la colonne).
+    void setKitModel (KitModel*);
+    void assignToTrack (int track);                     // met le son choisi sur la piste
+    std::function<void (juce::Colour)> onSelectionColour;   // transparent = aucun son choisi
+    void focusSearch()                                  { search.grabKeyboardFocus(); }
+
+    // Flèches ◀ ▶ (et clavier) : son similaire suivant / précédent, ou pas dans l'historique.
+    bool stepSimilar (int direction);
 
 private:
     //==========================================================================
@@ -91,6 +103,31 @@ private:
     };
 
     //==========================================================================
+    // Barre de similarité, posée en bas de la carte : ◀, points cliquables, ▶, Historique, cœur, dossier.
+    class SimilarityBar final : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        explicit SimilarityBar (MapPage&);
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        void mouseMove (const juce::MouseEvent&) override;
+        void mouseExit (const juce::MouseEvent&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+
+        widgets::IconButton history { 12, false }, heart { 10 }, folder { 1 };
+
+    private:
+        juce::Rectangle<float> dotsArea() const;
+        juce::Rectangle<float> leftArrow() const;
+        juce::Rectangle<float> rightArrow() const;
+        int dotAt (juce::Point<float>) const;
+        juce::Point<float> dotCentre (int k) const;
+
+        MapPage& owner;
+        int hoverDot = -1;
+    };
+
+    //==========================================================================
     struct Chip final : public juce::Button
     {
         Chip (MapPage&, int category);
@@ -105,7 +142,8 @@ private:
 
     void refreshData();
     void updateFilters();
-    void select (int sound, bool playIt);
+    void select (int sound, bool playIt, bool remember = true);
+    void updateSelectionButtons();
     void playSound (int sound);
     bool isPlaying (int sound) const;
     void dragOut (int sound, juce::Component* source);
@@ -135,7 +173,16 @@ private:
     juce::TextEditor search;
     juce::ToggleButton onlyLibrary { juce::String::fromUTF8 ("Bibliothèque propre seulement") };
     juce::TextButton playButton { juce::String::fromUTF8 ("Écouter") };
-    juce::TextButton zoomIn { "+" }, zoomOut { juce::String::fromUTF8 ("−") }, zoomFit { "Tout voir" };
+    widgets::IconButton zoomIn { 14 }, zoomOut { 19 }, zoomFit { 18 };
+    juce::TextButton toTrackButton { juce::String::fromUTF8 ("→  Piste") };
+    juce::TextButton favouritesChip { juce::String::fromUTF8 ("♥  Favoris") };
+    SimilarityBar simBar { *this };
+
+    KitModel* kit = nullptr;
+    std::map<juce::String, int> indexOfPath;       // chemin → indice du son (pistes sur la carte)
+    std::vector<int> history;                      // sons choisis, du plus ancien au plus récent
+    int historyPos = -1;
+    bool favouritesOnly = false;
     juce::TextButton sortButton { juce::String::fromUTF8 ("Voir dans le Tri") };
 
     juce::Rectangle<int> filterBar, side, info, similarHeader;

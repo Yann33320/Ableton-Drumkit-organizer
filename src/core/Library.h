@@ -19,12 +19,16 @@ struct Settings
     std::map<juce::String, juce::String> categories;  // chemin d'un son → catégorie choisie ou validée à la main
     std::map<juce::String, juce::String> kitGenres;   // dossier d'un kit → genre choisi à la main
     juce::String outputFolder;                        // dernier dossier de bibliothèque propre
+    juce::StringArray favourites;                     // chemins des sons favoris (cœur sur la carte)
+    juce::String lastSeenVersion;                     // dernière version ouverte (fenêtre « Quoi de neuf »)
 };
 
 namespace Library
 {
-    // ~/Library/Application Support/DrumkitOrganizer (Mac), %APPDATA%\DrumkitOrganizer (Windows).
+    // ~/Library/Application Support/Twinless (Mac), %APPDATA%\Twinless (Windows).
+    // Au premier lancement, reprend le contenu de l'ancien dossier « DrumkitOrganizer ».
     juce::File defaultDataFolder();
+    bool migrateDataFolder (const juce::File& oldFolder, const juce::File& newFolder);
 
     Settings loadSettings (const juce::File& folder);
     bool saveSettings (const juce::File& folder, const Settings&);

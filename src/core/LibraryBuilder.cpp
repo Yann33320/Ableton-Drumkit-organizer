@@ -53,7 +53,7 @@ namespace
             }
 
             auto* root = new juce::DynamicObject();
-            root->setProperty ("info", juce::String::fromUTF8 ("Inventaire de la bibliothèque propre créée par Drumkit Organizer. Ne pas modifier."));
+            root->setProperty ("info", juce::String::fromUTF8 ("Inventaire de la bibliothèque propre créée par Twinless. Ne pas modifier."));
             root->setProperty ("files", list);
             return Library::writeAtomically (output.getChildFile (manifestName), juce::JSON::toString (juce::var (root)));
         }

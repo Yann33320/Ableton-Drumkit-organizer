@@ -474,7 +474,7 @@ void Workspace::closeLibrary()
 void Workspace::showWhatsNew()
 {
     whatsNew = std::make_unique<WhatsNew>();
-    whatsNew->onClose = [this] { juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<Workspace> (this)] { if (safe) { safe->whatsNew.reset(); safe->grabKeyboardFocus(); } }); };
+    whatsNew->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->whatsNew.reset(); safe->grabKeyboardFocus(); } }); };
     addAndMakeVisible (*whatsNew);
     whatsNew->setBounds (getLocalBounds());
 }

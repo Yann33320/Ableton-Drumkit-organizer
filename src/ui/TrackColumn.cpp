@@ -537,13 +537,13 @@ void TrackColumn::startRename (int track)
     ed.setBounds (68, r.getCentreY() - 20, muteBounds (track).getX() - 74, 24);
     ed.setIndents (4, 3);
 
-    auto commit = [this]
+    auto commit = [this, self = juce::Component::SafePointer<TrackColumn> (this)]
     {
         if (renameEditor == nullptr)
             return;
         const auto name = renameEditor->getText().trim();
         const auto t = renaming;
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<TrackColumn> (this)] { if (safe) safe->renameEditor.reset(); });
+        juce::MessageManager::callAsync ([safe = self] { if (safe) safe->renameEditor.reset(); });
         if (name.isNotEmpty() && juce::isPositiveAndBelow (t, (int) kit.get().tracks.size()) && name != kit.get().tracks[(size_t) t].name)
             kit.edit ([t, name] (dko::Kit& k) { k.tracks[(size_t) t].name = name; });
         renaming = -1;
@@ -551,7 +551,7 @@ void TrackColumn::startRename (int track)
 
     ed.onReturnKey = commit;
     ed.onFocusLost = commit;
-    ed.onEscapeKey = [this] { renaming = -1; juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<TrackColumn> (this)] { if (safe) safe->renameEditor.reset(); }); };
+    ed.onEscapeKey = [this, self = juce::Component::SafePointer<TrackColumn> (this)] { renaming = -1; juce::MessageManager::callAsync ([safe = self] { if (safe) safe->renameEditor.reset(); }); };
     addAndMakeVisible (ed);
     ed.grabKeyboardFocus();
 }

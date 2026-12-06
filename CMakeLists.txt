@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(DrumkitOrganizer VERSION 0.2.0)
+project(DrumkitOrganizer VERSION 0.9.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,7 +46,9 @@ set(CORE_SOURCES
     src/core/Fingerprint.cpp
     src/core/DuplicateFinder.cpp
     src/core/Library.cpp
-    src/core/Scanner.cpp)
+    src/core/Scanner.cpp
+    src/core/Classifier.cpp
+    src/core/LibraryBuilder.cpp)
 
 set(CORE_DEFINITIONS
     JUCE_USE_MP3AUDIOFORMAT=1
@@ -65,7 +67,10 @@ target_sources(DrumkitOrganizer
         src/ui/WaveformView.cpp
         src/ui/LibraryPage.cpp
         src/ui/DuplicatesPage.cpp
-        src/ui/SettingsPage.cpp)
+        src/ui/SettingsPage.cpp
+        src/ui/SortPage.cpp
+        src/ui/JournalPage.cpp
+        src/ui/CreateLibraryPanel.cpp)
 
 target_compile_definitions(DrumkitOrganizer
     PUBLIC

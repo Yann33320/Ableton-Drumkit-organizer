@@ -1,7 +1,8 @@
 # Installer et tester Drumkit Organizer
 
-Version de test 0.2.0 : choix des dossiers, scan et doublons. Le plugin ne modifie, ne déplace
-et ne supprime aucun fichier : il lit vos dossiers et retient seulement vos choix.
+Version de test 0.9.1 : dossiers, scan, doublons, tri par catégorie et bibliothèque propre.
+Le plugin ne modifie, ne déplace et ne supprime jamais vos fichiers d'origine : il les lit, et
+n'écrit que dans le nouveau dossier « bibliothèque propre » que vous choisissez.
 
 ## 1. Télécharger
 
@@ -51,16 +52,34 @@ Drumkit Organizer est posé sur une piste d'un de vos projets, supprimez-le puis
    - flèches **haut / bas** : groupe précédent / suivant ;
    - **Garder** sur une ligne pour choisir le son à garder, puis **Garder A** pour valider,
      **Garder tous** si ce sont en fait des sons différents, **Plus tard** pour passer.
-5. Fermer puis rouvrir la fenêtre (ou Ableton) : les dossiers, le scan et vos choix sont toujours là,
+5. Page **Tri** : une grille de pads, un par catégorie (Kick, Snare, Hi-hat…), avec le nombre de sons.
+   Seuls les sons qui iront dans la bibliothèque propre sont comptés (les doublons écartés non).
+   - cliquer un pad : ses sons s'affichent à droite ; cliquer un nom pour l'écouter ;
+   - LED ambre **À VÉRIFIER** : l'outil hésite (indice faible ou deux catégories possibles) ;
+     **✓ Valider** accepte la suggestion, **Changer ▾** range le son ailleurs ;
+   - **Valider les suggestions** fait de même pour tout le pad, **Tout déplacer…** déplace
+     les sons sélectionnés (ou tout le pad) vers une autre catégorie ;
+   - en haut : filtrer par genre ou par kit ; un kit choisi, **Genre du kit** le corrige en une fois.
+   Les corrections sont enregistrées aussitôt ; rien n'est copié à ce stade.
+6. **Créer la bibliothèque propre…** (bouton lime en bas du Tri) : choisir un dossier **en dehors**
+   de vos dossiers de samples, relire le résumé (sons copiés, doublons laissés de côté, place),
+   puis **Créer**. Un dossier par catégorie, noms d'origine (« _2 » si deux sons différents ont le
+   même nom). « Interrompre » s'arrête proprement. Refaire la création dans le même dossier après
+   un nouveau scan n'ajoute que les nouveaux sons.
+7. Page **Journal** : chaque création y est inscrite. **Ouvrir** montre le dossier, **Annuler**
+   supprime exactement les fichiers copiés par cette création (vos samples d'origine ne bougent pas).
+8. Fermer puis rouvrir la fenêtre (ou Ableton) : les dossiers, le scan et vos choix sont toujours là,
    sans nouvelle analyse. Ajouter ou supprimer un fichier dans un dossier : une bannière ambre
    apparaît à la réouverture ; **Actualiser** ne relit que ce qui a changé.
 
 Ce qu'il faut me signaler : un plantage, un scan qui n'avance plus, un doublon évident non détecté
 ou deux sons différents signalés comme doublons (avec les noms des fichiers), une écoute muette,
-un affichage mal placé. Une capture d'écran aide beaucoup.
+un son rangé dans une mauvaise catégorie (avec son nom et son dossier), un fichier manquant ou en
+trop dans la bibliothèque propre, un affichage mal placé. Une capture d'écran aide beaucoup.
 
 Où sont gardées les données : `%APPDATA%\DrumkitOrganizer` (Windows) ou
-`~/Library/Application Support/DrumkitOrganizer` (Mac), fichiers `settings.json` et `cache.json`.
+`~/Library/Application Support/DrumkitOrganizer` (Mac) : `settings.json`, `cache.json`, `journal.json`,
+et les mots-clés du tri `categories.txt` et `genres.txt` (modifiables : Réglages > Tri).
 Les supprimer remet le plugin à zéro sans toucher à vos samples.
 
 ## Version autonome (facultatif)

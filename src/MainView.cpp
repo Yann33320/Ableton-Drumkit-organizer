@@ -61,7 +61,7 @@ MainView::NavButton::NavButton (MainView& o, Page p, juce::String label)
 void MainView::NavButton::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto active = owner.current == page;
-    const auto disabled = page == sorting || page == journal;
+    const auto disabled = false;
     auto r = getLocalBounds().toFloat();
 
     if (active)
@@ -79,31 +79,11 @@ void MainView::NavButton::paintButton (juce::Graphics& g, bool over, bool)
     g.setColour (active ? theme::text : colour);
     g.drawText (getButtonText(), r.withTrimmedTop (34.0f).withHeight (14.0f), juce::Justification::centred);
 
-    // Pastille LED : nombre de groupes de doublons encore à vérifier.
-    if (page == duplicates)
-    {
-        const auto n = owner.state.countToCheck();
-        if (n > 0)
-            theme::drawLed (g, { r.getCentreX() + 13.0f, r.getY() + 9.0f }, theme::amber, true, 6.0f);
-    }
-}
-
-void MainView::ComingSoon::paint (juce::Graphics& g)
-{
-    auto pad = getLocalBounds().toFloat().withSizeKeepingCentre (420.0f, 200.0f);
-    juce::Path outline, dashed;
-    outline.addRoundedRectangle (pad, theme::radius);
-    const float dashes[] = { 6.0f, 5.0f };
-    juce::PathStrokeType (1.5f).createDashedStroke (dashed, outline, dashes, 2);
-    g.setColour (theme::border.brighter (0.3f));
-    g.fillPath (dashed);
-
-    g.setColour (theme::text);
-    g.setFont (theme::title (18.0f));
-    g.drawText (title, pad.withTrimmedBottom (40.0f), juce::Justification::centred);
-    g.setColour (theme::textDim);
-    g.setFont (theme::body());
-    g.drawFittedText (text, pad.withTrimmedTop (60.0f).reduced (30.0f, 0.0f).toNearestInt(), juce::Justification::centredTop, 3);
+    // Pastille LED : des groupes de doublons ou des sons du tri encore à vérifier.
+    const auto toCheck = page == duplicates ? owner.state.countToCheck()
+                       : page == sorting    ? owner.state.countUnsureInLibrary() : 0;
+    if (toCheck > 0)
+        theme::drawLed (g, { r.getCentreX() + 13.0f, r.getY() + 9.0f }, theme::amber, true, 6.0f);
 }
 
 //==============================================================================
@@ -112,9 +92,10 @@ MainView::MainView (PluginProcessor& p)
       state (p.getAppState()),
       libraryPage (state),
       duplicatesPage (state),
-      sortPage ("Tri", juce::String::fromUTF8 ("Catégories (kick, snare, hi-hat…) et genres suggérés : version 0.3.0.")),
-      journalPage ("Journal", juce::String::fromUTF8 ("L'historique des bibliothèques propres créées arrive avec la version 0.4.0.")),
-      settingsPage (state)
+      sortPage (state),
+      journalPage (state),
+      settingsPage (state),
+      createPanel (state)
 {
     setLookAndFeel (&lookAndFeel);
 
@@ -134,6 +115,14 @@ MainView::MainView (PluginProcessor& p)
     for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &journalPage, &settingsPage })
         addChildComponent (page);
 
+    addChildComponent (createPanel);
+    createPanel.onClose = [this] { showPage (current); };
+    state.onCreateLibraryRequested = [this]
+    {
+        createPanel.setBounds (getLocalBounds());
+        createPanel.open();
+    };
+
     state.addChangeListener (this);
     state.windowOpened();
 
@@ -148,6 +137,7 @@ MainView::MainView (PluginProcessor& p)
 
 MainView::~MainView()
 {
+    state.onCreateLibraryRequested = nullptr;
     state.removeChangeListener (this);
     state.stop();
     setLookAndFeel (nullptr);
@@ -240,6 +230,8 @@ void MainView::resized()
     if (! banner.isEmpty())
         bannerButton.setBounds (banner.reduced (20, 6).removeFromRight (110));
 
+    createPanel.setBounds (getLocalBounds());
+
     content = r;
     for (auto* page : std::initializer_list<juce::Component*> { &libraryPage, &duplicatesPage, &sortPage, &journalPage, &settingsPage })
         page->setBounds (content);
@@ -279,6 +271,8 @@ void MainView::paint (juce::Graphics& g)
     else if (auto r = state.getResults(); r != nullptr && ! r->sounds.empty())
     {
         auto line = juce::String (r->sounds.size()) + juce::String::fromUTF8 (" SONS  ·  ") + juce::String (state.countToCheck()) + juce::String::fromUTF8 (" GROUPES À VÉRIFIER");
+        if (state.isBuilding())
+            line = juce::String::fromUTF8 ("COPIE DE LA BIBLIOTHÈQUE  ") + juce::String (state.getBuildProgress().done.load()) + " / " + juce::String (state.getBuildProgress().total.load());
         theme::drawLedLabel (g, (float) status.getX(), (float) status.getCentreY(), theme::textDim, line, false);
     }
 

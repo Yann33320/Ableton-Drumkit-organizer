@@ -111,6 +111,11 @@ LookAndFeel::LookAndFeel()
     setColour (juce::AlertWindow::backgroundColourId, panel);
     setColour (juce::AlertWindow::textColourId, text);
     setColour (juce::AlertWindow::outlineColourId, border);
+    setColour (juce::ComboBox::backgroundColourId, panel);
+    setColour (juce::ComboBox::textColourId, text);
+    setColour (juce::ComboBox::outlineColourId, border);
+    setColour (juce::ComboBox::arrowColourId, textDim);
+    setColour (juce::ComboBox::focusedOutlineColourId, lime);
     setColour (juce::Slider::thumbColourId, lime);
     setColour (juce::Slider::trackColourId, lime);
     setColour (juce::Slider::backgroundColourId, border);

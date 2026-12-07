@@ -60,7 +60,8 @@ namespace theme
     // Icônes au trait (0 accueil, 1 dossiers, 2 doublons, 3 tri, 4 carte, 5 journal, 6 réglages,
     // 7 actualiser, 8 lecture, 9 stop, 10 cœur, 11 cœur plein, 12 historique, 13 bibliothèque,
     // 14 plus, 15 flèche droite, 16 glisser vers Ableton, 17 loupe, 18 tout voir, 19 moins,
-    // 20 / 21 triangles gauche / droite, 22 fermer, 23 échange à chaud).
+    // 20 / 21 triangles gauche / droite, 22 fermer, 23 échange à chaud,
+    // 24 flèche vers la gauche).
     void drawIcon (juce::Graphics&, int icon, juce::Rectangle<float> box, juce::Colour, float thickness = 1.6f);
 
     juce::String formatBytes (juce::int64);

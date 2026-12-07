@@ -383,23 +383,56 @@ std::vector<Point> layout (const std::vector<std::vector<float>>& portraits,
         }
     }
 
-    // Comble les écarts inutiles entre les groupes (2.8) : chaque axe est rapproché en partie
-    // d'une répartition régulière, sans changer l'ordre des points. Les voisins restent voisins.
+    // 3.0 : plus aucune zone vide. La densité est rendue régulière sur toute la surface
+    // (égalisation par rangs, d'abord sur chaque axe, puis par bandes), sans changer l'ordre des
+    // points dans chaque bande : les voisins restent voisins. Le carré obtenu est ensuite
+    // arrondi en disque, comme un nuage compact. Petit nombre de sons : même traitement.
+    if (n > 1)
     {
-        constexpr float evenness = 0.35f;
         std::vector<int> order ((size_t) n);
-        for (auto* axis : { &x, &y })
+        const auto equalise = [&] (std::vector<float>& v, const std::vector<int>& members, float amount)
         {
-            auto& v = *axis;
-            std::iota (order.begin(), order.end(), 0);
-            std::stable_sort (order.begin(), order.end(), [&v] (int a, int b) { return v[(size_t) a] < v[(size_t) b]; });
-            const auto lo = v[(size_t) order.front()], hi = v[(size_t) order.back()];
-            for (int r = 0; r < n; ++r)
+            auto sorted = members;
+            std::stable_sort (sorted.begin(), sorted.end(), [&v] (int a, int b) { return v[(size_t) a] < v[(size_t) b]; });
+            const auto m = (int) sorted.size();
+            for (int r = 0; r < m; ++r)
             {
-                const auto target = lo + (hi - lo) * ((float) r + 0.5f) / (float) n;
-                auto& value = v[(size_t) order[(size_t) r]];
-                value = value + (target - value) * evenness;
+                const auto target = ((float) r + 0.5f) / (float) m;
+                auto& value = v[(size_t) sorted[(size_t) r]];
+                value += (target - value) * amount;
             }
+        };
+
+        std::iota (order.begin(), order.end(), 0);
+        equalise (x, order, 1.0f);
+        equalise (y, order, 1.0f);
+
+        // Bandes : dans chaque bande horizontale, on régularise x ; dans chaque bande verticale, y.
+        const auto bands = juce::jlimit (1, 24, (int) std::sqrt ((double) n / 12.0));
+        for (int pass = 0; pass < 4 && bands > 1; ++pass)
+        {
+            for (int axis = 0; axis < 2; ++axis)
+            {
+                auto& along = axis == 0 ? y : x;   // la bande est choisie selon cet axe…
+                auto& fix   = axis == 0 ? x : y;   // …et cet axe est régularisé dedans
+                std::iota (order.begin(), order.end(), 0);
+                std::stable_sort (order.begin(), order.end(), [&along] (int a, int b) { return along[(size_t) a] < along[(size_t) b]; });
+                for (int b = 0; b < bands; ++b)
+                {
+                    const auto from = (size_t) ((long long) n * b / bands), to = (size_t) ((long long) n * (b + 1) / bands);
+                    const std::vector<int> members (order.begin() + (long) from, order.begin() + (long) to);
+                    equalise (fix, members, 0.7f);
+                }
+                equalise (fix, order, 1.0f);
+            }
+        }
+
+        // Carré [0,1]² → disque (répartition gardée à peu près régulière).
+        for (int p = 0; p < n; ++p)
+        {
+            const auto u = x[(size_t) p] * 2.0f - 1.0f, v = y[(size_t) p] * 2.0f - 1.0f;
+            x[(size_t) p] = u * std::sqrt (juce::jmax (0.0f, 1.0f - v * v * 0.5f));
+            y[(size_t) p] = v * std::sqrt (juce::jmax (0.0f, 1.0f - u * u * 0.5f));
         }
     }
 

@@ -7,19 +7,17 @@ using namespace layout;
 namespace
 {
     // Texte de la fenêtre « Quoi de neuf » : à réécrire à chaque version.
-    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 2.8";
+    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.0";
     const char* const whatsNewItems[] = {
-        "Nouveau nom : Drumkit Organizer s'appelle maintenant Twinless. Vos réglages, votre cache et votre journal sont repris. Vos projets Ableton retrouvent le plugin.",
-        "Séquenceur : patterns A, B, C, D… sans limite, ordre de lecture libre (A A B C…), longueur et mesure au choix, vélocité par case (glisser vers le haut ou le bas).",
-        "Réglages complets par piste : niveau, pan, enveloppe à poignées, hauteur, tonalité, filtre, vélocité, lecture inversée, groupe de coupure, envois FX 1 et 2, swing et décalage.",
-        "Accentuation dessinée à la main (les formes ne sont qu'un point de départ).",
-        "Glissez une piste vers Ableton (poignée à droite de la piste) : elle arrive en clip MIDI.",
-        "Effets : chargez un plugin VST3 ou AU sur FX 1 et FX 2. Sorties séparées vers Ableton (FX 1, FX 2, Piste 1 à 16).",
-        "Pistes : 8 au départ, « + » pour en ajouter sans limite, défilement, suppression, ordre au glisser. Colonne fixe partagée par la Carte et le Séquenceur, mini-carte du kit.",
-        "Carte : flèches pour mettre le son choisi sur une piste, points de la barre de similarité cliquables (et flèches ◀ ▶ du clavier), Historique en constellation, favoris, bouton dossier.",
-        "Nouvelle organisation : onglets Carte et Séquenceur ; le rangement (Doublons, Tri, Journal…) est dans « Bibliothèque », en haut à droite.",
-        "Fenêtre redimensionnable : toute l'interface s'agrandit ou rétrécit d'un bloc. Raccourcis : Ctrl/Cmd+Z annuler, Ctrl/Cmd+Y rétablir, Espace lecture, Ctrl/Cmd+C/V copier/coller un pattern, Ctrl/Cmd+D dupliquer une piste, Suppr supprimer la piste, flèches.",
-        "Si une ancienne copie « Drumkit Organizer » apparaît encore dans Ableton, supprimez-la : Twinless la remplace." };
+        "Nouveau look « Ambre » : fond gris chaud, accent ambre, bleu acier pour la sélection, couleurs de familles bien distinctes (« 808 et basse » devient « 808 »). Nouvelle police Inter, chiffres en JetBrains Mono.",
+        "Grooves : 13 types (Swing 16, Swing 8, Quintolet, Ivre, Trop lent…) avec dosage, import des grooves Ableton (.agr), et bouton « Grooves » pour voir lesquels sont utilisés et par quelles pistes.",
+        "Sous chaque pas : un point pour les roulements (glisser haut/bas : 1 à 4 coups) et un point pour la hauteur du pas (en demi-tons). Double-clic : remise à zéro.",
+        "Nouveau pattern = copie de A. Accentuation en 1/8, 1/4, 1/2 sur une rangée propre, avec un bouton ON/OFF à gauche.",
+        "Édition du son (clic sur la forme d'onde d'une piste) : marqueurs de début et de fin, boucle façon sampler, fondus, volume, Snap, silence du début, lecture à l'envers, stéréo/mono, phase, et un accordeur (La = 440 Hz réglable en glissant). Le fichier n'est jamais modifié.",
+        "Réglages de la piste : clic droit sur une piste → « Réglages de la piste… », tout au même endroit.",
+        "Échange à chaud : bouton à deux flèches sur chaque piste. Allumé, chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir).",
+        "Carte : sans zone vide (nuage régulier), flèches tournées vers les pistes, filtres plus simples (clic = seulement cette famille), sons seuls par défaut et filtre « Boucles », glissière « Points » pour alléger l'affichage, et la ligne de la piste en bas quand vous lui donnez un son.",
+        "Vers Ableton : glisser la poignée d'une piste = clip MIDI ; avec Alt (Option sur Mac) = le son, réglages compris, qui arrive dans un Simpler." };
 }
 
 //==============================================================================
@@ -280,7 +278,7 @@ public:
     {
         g.fillAll (juce::Colours::black.withAlpha (0.6f));
         const auto c = card().toFloat();
-        g.setColour (theme::raised.withAlpha (0.35f));
+        g.setColour (theme::background);
         g.fillRoundedRectangle (c, theme::mediaRadius);
         g.setColour (theme::text.withAlpha (0.08f));
         g.drawRoundedRectangle (c.reduced (0.5f), theme::mediaRadius, 1.0f);
@@ -293,7 +291,7 @@ public:
         auto in = c.reduced (36.0f, 28.0f).withTrimmedTop (18.0f);
         g.setFont (theme::label());
         g.setColour (theme::accent.brighter (0.3f));
-        g.drawText ("NOUVELLE VERSION  ·  v" + juce::String (JucePlugin_VersionString), in.removeFromTop (20.0f), juce::Justification::centredLeft);
+        g.drawText (juce::String::fromUTF8 ("NOUVELLE VERSION  ·  v") + juce::String (JucePlugin_VersionString), in.removeFromTop (20.0f), juce::Justification::centredLeft);
         g.setFont (theme::title (26.0f));
         g.setColour (theme::text);
         g.drawText (juce::String::fromUTF8 (whatsNewTitle), in.removeFromTop (40.0f), juce::Justification::centredLeft);
@@ -305,16 +303,50 @@ public:
         {
             const auto text = juce::String::fromUTF8 (item);
             juce::GlyphArrangement ga;
-            ga.addFittedText (g.getCurrentFont(), text, 0.0f, 0.0f, in.getWidth() - 22.0f, 200.0f, juce::Justification::topLeft, 4);
+            ga.addFittedText (g.getCurrentFont(), text, 0.0f, 0.0f, in.getWidth() - 22.0f, 200.0f, juce::Justification::topLeft, 4, 1.0f);
             const auto h = juce::jmax (18.0f, ga.getBoundingBox (0, -1, true).getHeight() + 8.0f);
             auto line = in.removeFromTop (h);
             theme::drawLed (g, { line.getX() + 4.0f, line.getY() + 8.0f }, theme::accent, true, 6.0f);
             g.setColour (theme::text.withAlpha (0.9f));
-            g.drawFittedText (text, line.withTrimmedLeft (22.0f).toNearestInt(), juce::Justification::topLeft, 4);
+            g.drawFittedText (text, line.withTrimmedLeft (22.0f).toNearestInt(), juce::Justification::topLeft, 4, 1.0f);
         }
     }
 
     juce::TextButton closeButton { "C'est parti" };
+};
+
+//==============================================================================
+// Bas de la Carte : la ligne complète de la piste qui vient de recevoir un son.
+class Workspace::Dock final : public juce::Component
+{
+public:
+    static constexpr int height = 36 + rowHeight + 6;
+
+    Dock (KitModel& k) : kit (k)
+    {
+        closeButton.setTooltip ("Fermer");
+        addAndMakeVisible (closeButton);
+    }
+
+    void resized() override
+    {
+        closeButton.setBounds (getWidth() - 40, 6, 26, 26);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (theme::background);
+        theme::drawLine (g, getLocalBounds().toFloat().removeFromTop (1.0f));
+        const auto& tracks = kit.get().tracks;
+        const auto name = juce::isPositiveAndBelow (track, (int) tracks.size()) ? tracks[(size_t) track].name : juce::String();
+        g.setFont (theme::label());
+        g.setColour (theme::textDim);
+        g.drawText (juce::String::fromUTF8 ("SÉQUENCEUR  ·  ") + name.toUpperCase(), juce::Rectangle<int> (20, 8, getWidth() - 80, 20), juce::Justification::centredLeft);
+    }
+
+    KitModel& kit;
+    int track = -1;
+    widgets::IconButton closeButton { 22 };
 };
 
 //==============================================================================
@@ -372,6 +404,14 @@ Workspace::Workspace (PluginProcessor& p)
     mapPage.setKitModel (&kit);
     mapPage.onSelectionColour = [this] (juce::Colour c) { column.setArrowColour (c); };
     column.onAssign = [this] (int track) { mapPage.assignToTrack (track); };
+    mapPage.onAssigned = [this] (int track) { showDock (track); };
+    column.onTrackSettings = [this] (int track) { openTrackSettings (track); };
+    column.onHotSwap = [this] (int track)
+    {
+        mapPage.setHotSwapTrack (track);
+        if (track >= 0)
+            showTab (Tab::map);
+    };
     column.onScrolled = [this] { sequencerPage.syncScroll(); };
 
     createPanel.onClose = [this] { repaint(); };
@@ -436,6 +476,8 @@ void Workspace::showTab (Tab t)
     closeLibrary();
     mapPage.setVisible (t == Tab::map);
     sequencerPage.setVisible (t == Tab::sequencer);
+    if (t == Tab::sequencer && dock != nullptr)
+        hideDock();
     column.setMode (t == Tab::map ? TrackColumn::Mode::map : TrackColumn::Mode::sequencer);
     tabs->repaint();
     if (t == Tab::map)
@@ -454,6 +496,7 @@ void Workspace::openLibrary (LibrarySpace::Page page)
     if (whatsNew != nullptr) whatsNew->toFront (false);
     column.setVisible (false);
     mapPage.setVisible (false);
+    if (dock != nullptr) dock->setVisible (false);
     sequencerPage.setVisible (false);
     tabs->repaint();
     libraryButton->repaint();
@@ -467,6 +510,7 @@ void Workspace::closeLibrary()
     library.setVisible (false);
     column.setVisible (true);
     mapPage.setVisible (tab == Tab::map);
+    if (dock != nullptr) dock->setVisible (tab == Tab::map);
     sequencerPage.setVisible (tab == Tab::sequencer);
     tabs->repaint();
     libraryButton->repaint();
@@ -489,6 +533,41 @@ void Workspace::openSampleEditor (int track)
     addAndMakeVisible (*sampleEditor);
     sampleEditor->setBounds (getLocalBounds());
     sampleEditor->grabKeyboardFocus();
+}
+
+void Workspace::openTrackSettings (int track)
+{
+    if (! juce::isPositiveAndBelow (track, (int) kit.get().tracks.size()))
+        return;
+    trackSettings = std::make_unique<TrackSettings> (kit, track);
+    trackSettings->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->trackSettings.reset(); safe->grabKeyboardFocus(); } }); };
+    trackSettings->onEditSound = [safe = juce::Component::SafePointer<Workspace> (this)] (int t)
+    {
+        juce::MessageManager::callAsync ([safe, t] { if (safe) { safe->trackSettings.reset(); safe->openSampleEditor (t); } });
+    };
+    addAndMakeVisible (*trackSettings);
+    trackSettings->setBounds (getLocalBounds());
+    trackSettings->grabKeyboardFocus();
+}
+
+void Workspace::showDock (int track)
+{
+    if (dock == nullptr)
+    {
+        dock = std::make_unique<Dock> (kit);
+        dock->closeButton.onClick = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) safe->hideDock(); }); };
+        addAndMakeVisible (*dock);
+    }
+    dock->track = track;
+    dock->setVisible (tab == Tab::map && ! libraryOpen);
+    resized();
+}
+
+void Workspace::hideDock()
+{
+    sequencerPage.hideDockRow();
+    dock.reset();
+    resized();
 }
 
 void Workspace::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -552,8 +631,19 @@ void Workspace::resized()
     kitName.setBounds (k);
 
     column.setBounds (r.removeFromLeft (columnWidth + stripWidth));
-    mapPage.setBounds (r);
     sequencerPage.setBounds (r);
+    if (dock != nullptr && ! juce::isPositiveAndBelow (dock->track, (int) kit.get().tracks.size()))
+    {
+        sequencerPage.hideDockRow();
+        dock.reset();
+    }
+    if (dock != nullptr)
+    {
+        const auto d = r.removeFromBottom (Dock::height);
+        dock->setBounds (d);
+        sequencerPage.showDockRow (*dock, dock->track, { 0, 36, d.getWidth(), rowHeight });
+    }
+    mapPage.setBounds (r);
     library.setBounds (getLocalBounds().withTrimmedTop (topBarHeight));
     if (createPanel.isVisible())
         createPanel.setBounds (getLocalBounds().withTrimmedTop (topBarHeight));
@@ -563,6 +653,8 @@ void Workspace::resized()
         whatsNew->setBounds (getLocalBounds());
     if (sampleEditor != nullptr)
         sampleEditor->setBounds (getLocalBounds());
+    if (trackSettings != nullptr)
+        trackSettings->setBounds (getLocalBounds());
 }
 
 void Workspace::paint (juce::Graphics& g)

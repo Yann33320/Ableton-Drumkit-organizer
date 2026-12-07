@@ -84,6 +84,7 @@ target_sources(Twinless
         src/ui/TrackColumn.cpp
         src/ui/SequencerPage.cpp
         src/ui/SampleEditor.cpp
+        src/ui/TrackSettings.cpp
         src/ui/WaveformView.cpp
         src/ui/HomePage.cpp
         src/ui/LibraryPage.cpp

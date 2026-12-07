@@ -247,6 +247,10 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             g.setColour (c); g.fillPath (t);
             return;
         }
+        case 24: // Flèche vers la gauche
+            p.startNewSubPath (19, 12); p.lineTo (5, 12);
+            p.startNewSubPath (11, 6); p.lineTo (5, 12); p.lineTo (11, 18);
+            break;
         case 22: // Fermer : croix
             p.startNewSubPath (6, 6); p.lineTo (18, 18);
             p.startNewSubPath (18, 6); p.lineTo (6, 18);
@@ -484,6 +488,21 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
 void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float minPos, float maxPos,
                                     juce::Slider::SliderStyle style, juce::Slider& s)
 {
+    if (style == juce::Slider::LinearVertical)
+    {
+        // Glissière verticale fine (densité des points de la carte).
+        const auto cx = (float) x + (float) w * 0.5f;
+        const juce::Rectangle<float> line (cx - 1.5f, (float) y, 3.0f, (float) h);
+        g.setColour (theme::text.withAlpha (0.14f));
+        g.fillRoundedRectangle (line, 1.5f);
+        g.setColour (s.isEnabled() ? accent : textDim);
+        g.fillRoundedRectangle (line.withTop (pos), 1.5f);
+        g.setColour (theme::text);
+        g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre ({ cx, pos }));
+        juce::ignoreUnused (minPos, maxPos);
+        return;
+    }
+
     if (s.getProperties().contains ("colour"))
     {
         // Petite glissière du séquenceur (filtre, envois, swing) : trait fin, depuis le milieu si « bipolar ».

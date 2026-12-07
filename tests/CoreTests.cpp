@@ -457,6 +457,24 @@ public:
         expectEquals (c.suggest (analyse (makeSnare())).category, (int) Category::snare);
         const auto hat = analyse (makeHat());
         expectEquals (c.suggest (hat).category, (int) Category::closedHat);
+
+        beginTest (juce::String::fromUTF8 ("Boucle ou son seul"));
+        expect (Classifier::isLikelyLoop (at ("Pack/Drum Loop 01.wav")));
+        expect (Classifier::isLikelyLoop (at ("Pack/Groove_120bpm.wav")));
+        expect (Classifier::isLikelyLoop (at ("Pack/Loops/Funky.wav")));
+        expect (! Classifier::isLikelyLoop (at ("Pack/Loops/One Shots/Kick.wav")));
+        expect (! Classifier::isLikelyLoop (analyse (makeKick (50.0f, 0.15f))));
+
+        // 3 s de coups de charley tous les 250 ms : boucle.
+        juce::AudioBuffer<float> pattern (1, (int) (rate * 3.0));
+        pattern.clear();
+        const auto oneHat = makeHat();
+        for (int k = 0; k < 12; ++k)
+        {
+            const auto at250 = (int) (rate * 0.25 * k);
+            pattern.copyFrom (0, at250, oneHat, 0, 0, juce::jmin (oneHat.getNumSamples(), pattern.getNumSamples() - at250));
+        }
+        expect (Classifier::isLikelyLoop (analyse (pattern)));
     }
 };
 
@@ -630,6 +648,25 @@ public:
             logMessage ("  3 000 sons placés en " + juce::String (seconds, 2) + " s");
             expectEquals ((int) big.size(), 3000);
             expectLessThan (seconds, 30.0);
+
+            // 3.0 : pas de zone vide. Chaque case d'une grille 8 × 8 dont le centre tombe dans
+            // le disque de la carte contient au moins un son.
+            std::array<int, 64> cells {};
+            float cx = 0.0f, cy = 0.0f;
+            for (auto& p : big) { cx += p.x / 3000.0f; cy += p.y / 3000.0f; }
+            float radius = 0.0f;
+            for (auto& p : big) radius = juce::jmax (radius, std::hypot (p.x - cx, p.y - cy));
+            for (auto& p : big)
+                ++cells[(size_t) (juce::jlimit (0, 7, (int) ((p.x - cx + radius) / (2.0f * radius) * 8.0f)) * 8
+                                  + juce::jlimit (0, 7, (int) ((p.y - cy + radius) / (2.0f * radius) * 8.0f)))];
+            int empty = 0;
+            for (int i = 0; i < 64; ++i)
+            {
+                const auto ux = ((float) (i / 8) + 0.5f) / 8.0f * 2.0f - 1.0f, uy = ((float) (i % 8) + 0.5f) / 8.0f * 2.0f - 1.0f;
+                if (std::hypot (ux, uy) < 0.8f && cells[(size_t) i] == 0)
+                    ++empty;
+            }
+            expectEquals (empty, 0);
         }
     }
 };

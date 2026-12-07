@@ -58,9 +58,9 @@ private:
     int index;
 
     widgets::IconButton heartButton { 10 }, folderButton { 1 }, closeButton { 22 };
-    juce::TextButton stereoButtons[3], invertButton { juce::String::fromUTF8 ("Ø") }, reverseButton { juce::String::fromUTF8 ("⇆  Inverser") };
+    juce::TextButton stereoButtons[3], invertButton { juce::String::fromUTF8 ("Ø") }, reverseButton { juce::String::fromUTF8 ("À l'envers") };
     juce::TextButton oneShotButton { "Une fois" }, loopButton { "Boucle" }, snapButton { "Snap" };
-    juce::TextButton silenceButton { juce::String::fromUTF8 ("Supprimer le silence du début") }, playButton { juce::String::fromUTF8 ("▶  Écouter") };
+    juce::TextButton silenceButton { juce::String::fromUTF8 ("Supprimer le silence du début") }, playButton { juce::String::fromUTF8 ("Écouter") };
     juce::Slider fadeIn, fadeOut, volume;
     bool syncing = false;
 

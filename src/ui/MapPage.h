@@ -17,6 +17,7 @@ public:
     ~MapPage() override;
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void visibilityChanged() override;
 
@@ -28,6 +29,8 @@ public:
     // 2.8 : pistes du séquenceur (points nommés sur la carte, flèches de la colonne).
     void setKitModel (KitModel*);
     void assignToTrack (int track);                     // met le son choisi sur la piste
+    std::function<void (int track)> onAssigned;         // un son vient d'être mis sur la piste
+    void setHotSwapTrack (int track)                    { hotSwapTrack = track; }   // -1 : éteint
     std::function<void (juce::Colour)> onSelectionColour;   // transparent = aucun son choisi
     void focusSearch()                                  { search.grabKeyboardFocus(); }
 
@@ -158,7 +161,11 @@ private:
     std::vector<juce::uint8> visible, matches;     // par son : passe les filtres / correspond à la recherche
     std::vector<int> categories;                   // catégorie de chaque son (copie, pour dessiner vite)
     std::array<int, dko::Category::count> counts {};
-    std::array<bool, dko::Category::count> shownCategories {};
+    std::array<bool, dko::Category::count> pickedCategories {};   // aucune choisie = toutes affichées
+    bool isCategoryShown (int c) const;
+    std::vector<juce::uint8> loops;                // par son : boucle (1) ou son seul (0)
+    std::shared_ptr<const dko::ScanResults> loopsOf;
+    bool loopsOnly = false;                        // faux : sons seuls (par défaut) ; vrai : boucles
     bool searching = false;
 
     int selected = -1, hovered = -1, previewed = -1, playingSound = -1;
@@ -174,11 +181,16 @@ private:
     juce::ToggleButton onlyLibrary { juce::String::fromUTF8 ("Bibliothèque propre seulement") };
     juce::TextButton playButton { juce::String::fromUTF8 ("Écouter") };
     widgets::IconButton zoomIn { 14 }, zoomOut { 19 }, zoomFit { 18 };
+    juce::Slider density;                          // part des points affichés (comme les grosses banques de sons)
+    bool densityTouched = false;
+    static constexpr int autoDensityLimit = 6000;
     juce::TextButton toTrackButton { juce::String::fromUTF8 ("→  Piste") };
     juce::TextButton favouritesChip { juce::String::fromUTF8 ("♥  Favoris") };
+    juce::TextButton loopsChip { juce::String::fromUTF8 ("Boucles") };
     SimilarityBar simBar { *this };
 
     KitModel* kit = nullptr;
+    int hotSwapTrack = -1;
     std::map<juce::String, int> indexOfPath;       // chemin → indice du son (pistes sur la carte)
     std::vector<int> history;                      // sons choisis, du plus ancien au plus récent
     int historyPos = -1;

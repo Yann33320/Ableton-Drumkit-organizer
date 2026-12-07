@@ -24,12 +24,12 @@ namespace
 MapPage::Chip::Chip (MapPage& o, int c) : juce::Button (Category::name (c)), owner (o), category (c)
 {
     setClickingTogglesState (false);
-    setTooltip (juce::String::fromUTF8 ("Clic : afficher ou masquer · clic droit : n'afficher que celle-ci"));
+    setTooltip (juce::String::fromUTF8 ("Clic : n'afficher que cette famille (plusieurs possibles) · nouveau clic : l'enlever"));
 }
 
 void MapPage::Chip::paintButton (juce::Graphics& g, bool over, bool)
 {
-    const auto on = owner.shownCategories[(size_t) category];
+    const auto on = owner.isCategoryShown (category);
     const auto colour = theme::categoryColour (category);
     auto r = getLocalBounds().toFloat().reduced (0.5f);
 
@@ -49,29 +49,20 @@ void MapPage::Chip::paintButton (juce::Graphics& g, bool over, bool)
 //==============================================================================
 MapPage::MapPage (AppState& s) : state (s)
 {
-    shownCategories.fill (true);
-
     for (int c = 0; c < Category::count; ++c)
     {
         auto* chip = chips.add (new Chip (*this, c));
         chip->onClick = [this, c]
         {
-            if (juce::ModifierKeys::currentModifiers.isPopupMenu())
-            {
-                shownCategories.fill (false);
-                shownCategories[(size_t) c] = true;
-            }
-            else
-            {
-                shownCategories[(size_t) c] = ! shownCategories[(size_t) c];
-            }
+            // Aucune choisie : tout est affiché. Clic : seulement celle-ci (et les autres choisies).
+            pickedCategories[(size_t) c] = ! pickedCategories[(size_t) c];
             updateFilters();
         };
         chip->setTriggeredOnMouseDown (false);
         addAndMakeVisible (chip);
     }
 
-    allChip.onClick = [this] { shownCategories.fill (true); updateFilters(); };
+    allChip.onClick = [this] { pickedCategories.fill (false); updateFilters(); };
     theme::makeChip (allChip);
     allChip.setClickingTogglesState (false);
     addAndMakeVisible (allChip);
@@ -109,17 +100,35 @@ MapPage::MapPage (AppState& s) : state (s)
     favouritesChip.onClick = [this] { favouritesOnly = ! favouritesOnly; favouritesChip.setToggleState (favouritesOnly, juce::dontSendNotification); updateFilters(); };
     addAndMakeVisible (favouritesChip);
 
+    theme::makeChip (loopsChip);
+    loopsChip.setClickingTogglesState (false);
+    loopsChip.setTooltip (juce::String::fromUTF8 ("La carte montre les sons seuls (one-shots). Allumé : seulement les boucles"));
+    loopsChip.onClick = [this] { loopsOnly = ! loopsOnly; loopsChip.setToggleState (loopsOnly, juce::dontSendNotification); updateFilters(); };
+    addAndMakeVisible (loopsChip);
+
     setWantsKeyboardFocus (true);
 
     zoomIn.onClick  = [this] { canvas.zoomBy (1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomOut.onClick = [this] { canvas.zoomBy (1.0f / 1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomFit.onClick = [this] { canvas.resetView(); };
 
+    density.setSliderStyle (juce::Slider::LinearVertical);
+    density.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    density.setRange (0.05, 1.0, 0.01);
+    density.setValue (1.0, juce::dontSendNotification);
+    density.setTooltip (juce::String::fromUTF8 ("Densité des points : moins de points = carte plus fluide quand il y a énormément de sons "
+                                                "(le son choisi, ceux du kit, les favoris et la recherche restent toujours affichés)"));
+    density.setPopupDisplayEnabled (true, true, this);
+    density.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " % des points"; };
+    density.onValueChange = [this] { densityTouched = true; updateFilters(); };
+
+
     addAndMakeVisible (canvas);
     addAndMakeVisible (similar);
     addAndMakeVisible (zoomIn);
     addAndMakeVisible (zoomOut);
     addAndMakeVisible (zoomFit);
+    addAndMakeVisible (density);
     addAndMakeVisible (simBar);
 
     state.addChangeListener (this);
@@ -155,6 +164,8 @@ void MapPage::assignToTrack (int track)
         k.tracks[(size_t) track].category = category;
     });
     kit->selectTrack (track);
+    if (onAssigned)
+        onAssigned (track);
 }
 
 bool MapPage::keyPressed (const juce::KeyPress& key)
@@ -292,6 +303,25 @@ void MapPage::updateFilters()
     searching = ! search.getText().trim().isEmpty();
     const auto genre = genreFilter.getSelectedId() > 1 ? genreFilter.getText() : juce::String();
 
+    // Boucle ou son seul : calculé une fois par résultat de scan.
+    if (loopsOf != results || (int) loops.size() != n)
+    {
+        loopsOf = results;
+        loops.assign ((size_t) n, 0);
+        for (int i = 0; i < n; ++i)
+            loops[(size_t) i] = dko::Classifier::isLikelyLoop (results->sounds[(size_t) i]) ? 1 : 0;
+    }
+
+    // Densité des points : par défaut, au plus ~6 000 points dessinés (fluide même sur un gros disque).
+    if (! densityTouched)
+        density.setValue (n > autoDensityLimit ? juce::jmax (0.05, (double) autoDensityLimit / n) : 1.0, juce::dontSendNotification);
+    const auto keep = (float) density.getValue();
+    std::set<juce::String> inKit;
+    if (kit != nullptr)
+        for (auto& t : kit->get().tracks)
+            if (t.sample.isNotEmpty())
+                inKit.insert (t.sample);
+
     for (int i = 0; i < n; ++i)
     {
         const auto placed = map != nullptr && map->points[(size_t) i].placed;
@@ -304,12 +334,12 @@ void MapPage::updateFilters()
         if (genre.isNotEmpty() && state.genreOfKit (state.kitOf (i)) != genre)
             continue;
 
-        ++counts[(size_t) categories[(size_t) i]];
-
-        if (! shownCategories[(size_t) categories[(size_t) i]])
+        if (loops[(size_t) i] != (loopsOnly ? 1 : 0))
             continue;
 
-        visible[(size_t) i] = 1;
+        ++counts[(size_t) categories[(size_t) i]];
+        if (! isCategoryShown (categories[(size_t) i]))
+            continue;
 
         if (searching)
         {
@@ -320,6 +350,18 @@ void MapPage::updateFilters()
                     all = false;
             matches[(size_t) i] = all ? 1 : 0;
         }
+
+        // Densité (beaucoup de sons) : une partie des points seulement, toujours les mêmes ;
+        // le son choisi, ceux du kit, les favoris et les résultats de recherche restent affichés.
+        if (keep < 1.0f && i != selected && matches[(size_t) i] == 0
+            && inKit.count (results->sounds[(size_t) i].path) == 0 && ! state.isFavourite (results->sounds[(size_t) i].path))
+        {
+            const auto h = ((juce::uint32) i * 2654435761u) >> 16;
+            if ((float) (h & 0xffff) / 65536.0f >= keep)
+                continue;
+        }
+
+        visible[(size_t) i] = 1;
     }
 
     if (selected >= 0)
@@ -332,6 +374,14 @@ void MapPage::updateFilters()
     canvas.invalidate();
     similar.repaint();
     repaint (side);
+}
+
+bool MapPage::isCategoryShown (int c) const
+{
+    for (auto p : pickedCategories)
+        if (p)
+            return pickedCategories[(size_t) c];
+    return true;
 }
 
 juce::Colour MapPage::colourOf (int sound) const
@@ -389,6 +439,11 @@ void MapPage::select (int sound, bool playIt, bool remember)
 
     if (playIt)
         playSound (sound);
+
+    // Échange à chaud : le son choisi remplace celui de la piste (Ctrl/Cmd+Z pour revenir).
+    if (kit != nullptr && juce::isPositiveAndBelow (hotSwapTrack, (int) kit->get().tracks.size())
+        && kit->get().tracks[(size_t) hotSwapTrack].sample != results->sounds[(size_t) sound].path)
+        assignToTrack (hotSwapTrack);
 
     updateSelectionButtons();
     resized();
@@ -476,6 +531,7 @@ void MapPage::resized()
     for (int i = 0; i < chips.size(); ++i)
         chips[i]->setBounds (f.getX() + 54 + (i % perRow) * (chipWidth + 5), f.getY() + (i / perRow) * (chipHeight + 5), chipWidth, chipHeight);
     favouritesChip.setBounds (f.getX() + 54 + perRow * (chipWidth + 5) + 4, f.getY(), 96, chipHeight);
+    loopsChip.setBounds (favouritesChip.getBounds().translated (0, chipHeight + 5));
 
     canvas.setBounds (r.withTrimmedLeft (16).withTrimmedRight (16).withTrimmedBottom (16));
 
@@ -486,6 +542,7 @@ void MapPage::resized()
     zoomOut.setBounds (z.removeFromTop (38));
     z.removeFromTop (7);
     zoomFit.setBounds (z.removeFromTop (38));
+    density.setBounds (zoomFit.getX() + 9, zoomFit.getBottom() + 26, 20, 90);
 
     // Similarité : en bas de la carte, séparée du zoom.
     simBar.setBounds (canvas.getBounds().reduced (20, 16).removeFromBottom (54).withTrimmedRight (52));
@@ -498,6 +555,17 @@ void MapPage::resized()
     s.removeFromTop (14);
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
+}
+
+void MapPage::paintOverChildren (juce::Graphics& g)
+{
+    // Libellé de la glissière de densité (posée sur la carte, sous le zoom).
+    if (density.isVisible())
+    {
+        g.setFont (theme::label (9.5f));
+        g.setColour (theme::textDim);
+        g.drawText (juce::String::fromUTF8 ("POINTS"), density.getBounds().translated (0, density.getHeight() + 4).withHeight (14).expanded (16, 0), juce::Justification::centred);
+    }
 }
 
 void MapPage::paint (juce::Graphics& g)

@@ -458,121 +458,123 @@ void SampleEditor::paint (juce::Graphics& g)
         g.drawText (t->sample.isEmpty() ? juce::String::fromUTF8 ("Glissez un son sur la piste, ou choisissez-en un sur la Carte.")
                                         : juce::String::fromUTF8 ("Chargement du son…"),
                     w, juce::Justification::centred);
-        return;
     }
-
-    const auto n = data->forward.getNumSamples();
-    const auto lengthMs = 1000.0 * n / data->rate;
-
-    // Ligne du zéro, forme d'onde, parties coupées assombries.
-    g.setColour (theme::text.withAlpha (0.08f));
-    g.fillRect (w.getX(), w.getCentreY() - 0.5f, w.getWidth(), 1.0f);
+    else
     {
-        juce::Graphics::ScopedSaveState s (g);
-        g.reduceClipRegion (w.toNearestInt());
-        drawWave (g, w, viewStart, viewEnd, colour.withAlpha (0.85f));
+        const auto n = data->forward.getNumSamples();
+        const auto lengthMs = 1000.0 * n / data->rate;
 
+        // Ligne du zéro, forme d'onde, parties coupées assombries.
+        g.setColour (theme::text.withAlpha (0.08f));
+        g.fillRect (w.getX(), w.getCentreY() - 0.5f, w.getWidth(), 1.0f);
+        {
+            juce::Graphics::ScopedSaveState s (g);
+            g.reduceClipRegion (w.toNearestInt());
+            drawWave (g, w, viewStart, viewEnd, colour.withAlpha (0.85f));
+
+            if (ed.loop)
+            {
+                const auto lx = xOf (ed.loopStart), rx = xOf (ed.loopEnd);
+                g.setColour (theme::selection.withAlpha (0.16f));
+                g.fillRect (juce::Rectangle<float> (lx, w.getY(), rx - lx, w.getHeight()));
+            }
+
+            g.setColour (theme::background.withAlpha (0.7f));
+            g.fillRect (w.withRight (xOf (ed.start)));
+            g.fillRect (w.withLeft (xOf (ed.end)));
+
+            // Fondus : courbes sur la forme d'onde.
+            const auto msToFrac = [&] (float ms) { return (float) (ms / lengthMs); };
+            g.setColour (theme::text.withAlpha (0.55f));
+            if (ed.fadeIn > 0.0f)
+            {
+                juce::Path f;
+                f.startNewSubPath (xOf (ed.start), w.getBottom());
+                f.quadraticTo (xOf (ed.start), w.getY(), xOf (juce::jmin (ed.end, ed.start + msToFrac (ed.fadeIn))), w.getY());
+                g.strokePath (f, juce::PathStrokeType (1.5f));
+            }
+            if (ed.fadeOut > 0.0f && ! ed.loop)
+            {
+                juce::Path f;
+                f.startNewSubPath (xOf (juce::jmax (ed.start, ed.end - msToFrac (ed.fadeOut))), w.getY());
+                f.quadraticTo (xOf (ed.end), w.getY(), xOf (ed.end), w.getBottom());
+                g.strokePath (f, juce::PathStrokeType (1.5f));
+            }
+        }
+
+        // Marqueurs : début (drapeau en haut), fin (drapeau en bas), boucle (bleu acier).
+        const auto drawMarker = [&] (float frac, juce::Colour col, bool flagTop, const juce::String& label, bool hot)
+        {
+            const auto x = xOf (frac);
+            if (x < w.getX() - 1.0f || x > w.getRight() + 1.0f)
+                return;
+            g.setColour (col.withAlpha (hot ? 1.0f : 0.85f));
+            g.fillRect (x - (hot ? 1.0f : 0.75f), w.getY() - 6.0f, hot ? 2.0f : 1.5f, w.getHeight() + 12.0f);
+            const auto fy = flagTop ? w.getY() - 6.0f : w.getBottom() - 12.0f;
+            juce::Rectangle<float> flag (x, fy, 22.0f, 18.0f);
+            if (frac > 0.9f) flag.setX (x - 22.0f);
+            g.fillRoundedRectangle (flag, 3.0f);
+            g.setColour (theme::onAccent);
+            g.setFont (theme::bold (10.5f));
+            g.drawText (label, flag, juce::Justification::centred);
+        };
         if (ed.loop)
         {
-            const auto lx = xOf (ed.loopStart), rx = xOf (ed.loopEnd);
-            g.setColour (theme::selection.withAlpha (0.16f));
-            g.fillRect (juce::Rectangle<float> (lx, w.getY(), rx - lx, w.getHeight()));
+            drawMarker (ed.loopStart, theme::selection, false, "B", hover == Marker::loopStart || dragging == Marker::loopStart);
+            drawMarker (ed.loopEnd, theme::selection, false, "B", hover == Marker::loopEnd || dragging == Marker::loopEnd);
+        }
+        drawMarker (ed.start, theme::accent, true, "D", hover == Marker::start || dragging == Marker::start);
+        drawMarker (ed.end, theme::accent, true, "F", hover == Marker::end || dragging == Marker::end);
+
+        // Règle en millisecondes.
+        {
+            const auto visibleMs = (viewEnd - viewStart) * lengthMs;
+            double tick = 1.0;
+            for (auto candidate : { 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+            {
+                tick = candidate;
+                if (w.getWidth() * candidate / visibleMs >= 80.0)
+                    break;
+            }
+            g.setFont (theme::mono (10.5f));
+            const auto y = w.getBottom() + 8.0f;
+            for (auto ms = std::ceil (viewStart * lengthMs / tick) * tick; ms <= viewEnd * lengthMs; ms += tick)
+            {
+                const auto x = xOf ((float) (ms / lengthMs));
+                g.setColour (theme::textFaint);
+                g.fillRect (x, y, 1.0f, 5.0f);
+                g.setColour (theme::textDim);
+                g.drawText (formatMs (ms), juce::Rectangle<float> (x + 3.0f, y - 1.0f, 70.0f, 14.0f), juce::Justification::centredLeft);
+            }
         }
 
-        g.setColour (theme::background.withAlpha (0.7f));
-        g.fillRect (w.withRight (xOf (ed.start)));
-        g.fillRect (w.withLeft (xOf (ed.end)));
-
-        // Fondus : courbes sur la forme d'onde.
-        const auto msToFrac = [&] (float ms) { return (float) (ms / lengthMs); };
-        g.setColour (theme::text.withAlpha (0.55f));
-        if (ed.fadeIn > 0.0f)
+        // Barre d'ensemble : tout le son, la partie visible encadrée.
         {
-            juce::Path f;
-            f.startNewSubPath (xOf (ed.start), w.getBottom());
-            f.quadraticTo (xOf (ed.start), w.getY(), xOf (juce::jmin (ed.end, ed.start + msToFrac (ed.fadeIn))), w.getY());
-            g.strokePath (f, juce::PathStrokeType (1.5f));
+            const auto o = overviewArea();
+            g.setColour (theme::panel);
+            g.fillRoundedRectangle (o, 6.0f);
+            drawWave (g, o.reduced (0.0f, 3.0f), 0.0, 1.0, colour.withAlpha (0.5f));
+            const auto vx = o.getX() + (float) viewStart * o.getWidth(), vw = juce::jmax (6.0f, (float) (viewEnd - viewStart) * o.getWidth());
+            g.setColour (theme::text.withAlpha (viewEnd - viewStart < 0.999 ? 0.14f : 0.05f));
+            g.fillRoundedRectangle (juce::Rectangle<float> (vx, o.getY(), vw, o.getHeight()), 6.0f);
+            g.setColour (theme::accent.withAlpha (0.7f));
+            g.drawRoundedRectangle (juce::Rectangle<float> (vx, o.getY(), vw, o.getHeight()).reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (theme::accent);
+            g.fillRect (o.getX() + ed.start * o.getWidth() - 0.5f, o.getY(), 1.0f, o.getHeight());
+            g.fillRect (o.getX() + ed.end * o.getWidth() - 0.5f, o.getY(), 1.0f, o.getHeight());
         }
-        if (ed.fadeOut > 0.0f && ! ed.loop)
-        {
-            juce::Path f;
-            f.startNewSubPath (xOf (juce::jmax (ed.start, ed.end - msToFrac (ed.fadeOut))), w.getY());
-            f.quadraticTo (xOf (ed.end), w.getY(), xOf (ed.end), w.getBottom());
-            g.strokePath (f, juce::PathStrokeType (1.5f));
-        }
-    }
 
-    // Marqueurs : début (drapeau en haut), fin (drapeau en bas), boucle (bleu acier).
-    const auto drawMarker = [&] (float frac, juce::Colour col, bool flagTop, const juce::String& label, bool hot)
-    {
-        const auto x = xOf (frac);
-        if (x < w.getX() - 1.0f || x > w.getRight() + 1.0f)
-            return;
-        g.setColour (col.withAlpha (hot ? 1.0f : 0.85f));
-        g.fillRect (x - (hot ? 1.0f : 0.75f), w.getY() - 6.0f, hot ? 2.0f : 1.5f, w.getHeight() + 12.0f);
-        const auto fy = flagTop ? w.getY() - 6.0f : w.getBottom() - 12.0f;
-        juce::Rectangle<float> flag (x, fy, 22.0f, 18.0f);
-        if (frac > 0.9f) flag.setX (x - 22.0f);
-        g.fillRoundedRectangle (flag, 3.0f);
-        g.setColour (theme::onAccent);
-        g.setFont (theme::bold (10.5f));
-        g.drawText (label, flag, juce::Justification::centred);
-    };
-    if (ed.loop)
-    {
-        drawMarker (ed.loopStart, theme::selection, false, "B", hover == Marker::loopStart || dragging == Marker::loopStart);
-        drawMarker (ed.loopEnd, theme::selection, false, "B", hover == Marker::loopEnd || dragging == Marker::loopEnd);
-    }
-    drawMarker (ed.start, theme::accent, true, "D", hover == Marker::start || dragging == Marker::start);
-    drawMarker (ed.end, theme::accent, true, "F", hover == Marker::end || dragging == Marker::end);
-
-    // Règle en millisecondes.
-    {
-        const auto visibleMs = (viewEnd - viewStart) * lengthMs;
-        double tick = 1.0;
-        for (auto candidate : { 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 })
+        // Infos : durée jouée, fréquence, mode.
         {
-            tick = candidate;
-            if (w.getWidth() * candidate / visibleMs >= 80.0)
-                break;
-        }
-        g.setFont (theme::mono (10.5f));
-        const auto y = w.getBottom() + 8.0f;
-        for (auto ms = std::ceil (viewStart * lengthMs / tick) * tick; ms <= viewEnd * lengthMs; ms += tick)
-        {
-            const auto x = xOf ((float) (ms / lengthMs));
-            g.setColour (theme::textFaint);
-            g.fillRect (x, y, 1.0f, 5.0f);
+            auto info = juce::Rectangle<float> (w.getX(), w.getY() - 32.0f, w.getWidth(), 18.0f);
+            g.setFont (theme::mono (11.5f));
             g.setColour (theme::textDim);
-            g.drawText (formatMs (ms), juce::Rectangle<float> (x + 3.0f, y - 1.0f, 70.0f, 14.0f), juce::Justification::centredLeft);
+            const auto played = (ed.end - ed.start) * lengthMs;
+            g.drawText (formatMs (played) + "  /  " + formatMs (lengthMs) + "   ·   " + juce::String (data->rate / 1000.0, 1) + " kHz"
+                            + (t->reverse ? juce::String::fromUTF8 ("   ·   à l'envers") : juce::String()),
+                        info, juce::Justification::centredRight);
         }
-    }
 
-    // Barre d'ensemble : tout le son, la partie visible encadrée.
-    {
-        const auto o = overviewArea();
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (o, 6.0f);
-        drawWave (g, o.reduced (0.0f, 3.0f), 0.0, 1.0, colour.withAlpha (0.5f));
-        const auto vx = o.getX() + (float) viewStart * o.getWidth(), vw = juce::jmax (6.0f, (float) (viewEnd - viewStart) * o.getWidth());
-        g.setColour (theme::text.withAlpha (viewEnd - viewStart < 0.999 ? 0.14f : 0.05f));
-        g.fillRoundedRectangle (juce::Rectangle<float> (vx, o.getY(), vw, o.getHeight()), 6.0f);
-        g.setColour (theme::accent.withAlpha (0.7f));
-        g.drawRoundedRectangle (juce::Rectangle<float> (vx, o.getY(), vw, o.getHeight()).reduced (0.5f), 6.0f, 1.0f);
-        g.setColour (theme::accent);
-        g.fillRect (o.getX() + ed.start * o.getWidth() - 0.5f, o.getY(), 1.0f, o.getHeight());
-        g.fillRect (o.getX() + ed.end * o.getWidth() - 0.5f, o.getY(), 1.0f, o.getHeight());
-    }
-
-    // Infos : durée jouée, fréquence, mode.
-    {
-        auto info = juce::Rectangle<float> (w.getX(), w.getY() - 32.0f, w.getWidth(), 18.0f);
-        g.setFont (theme::mono (11.5f));
-        g.setColour (theme::textDim);
-        const auto played = (ed.end - ed.start) * lengthMs;
-        g.drawText (formatMs (played) + "  /  " + formatMs (lengthMs) + "   ·   " + juce::String (data->rate / 1000.0, 1) + " kHz"
-                        + (t->reverse ? juce::String::fromUTF8 ("   ·   à l'envers") : juce::String()),
-                    info, juce::Justification::centredRight);
     }
 
     // Libellés des glissières.

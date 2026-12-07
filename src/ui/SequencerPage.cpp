@@ -1337,11 +1337,13 @@ SequencerPage::SequencerPage (PluginProcessor& p, TrackColumn& c)
 
     kit.addChangeListener (this);
     rebuildRows();
+    updateLengthBoxes();
     startTimerHz (30);
 }
 
 SequencerPage::~SequencerPage()
 {
+    dockRow.reset();
     kit.removeChangeListener (this);
 }
 
@@ -1406,6 +1408,27 @@ void SequencerPage::rebuildRows()
         r->sync();
 }
 
+void SequencerPage::showDockRow (juce::Component& host, int track, juce::Rectangle<int> bounds)
+{
+    if (dockRow == nullptr || dockRow->track != track || dockRow->getParentComponent() != &host)
+    {
+        dockRow = std::make_unique<Row> (*this, track);
+        host.addAndMakeVisible (*dockRow);
+    }
+    dockRow->setBounds (bounds);
+    dockRow->sync();
+}
+
+void SequencerPage::hideDockRow()
+{
+    dockRow.reset();
+}
+
+int SequencerPage::getDockTrack() const
+{
+    return dockRow != nullptr ? dockRow->track : -1;
+}
+
 void SequencerPage::layoutRows()
 {
     for (int i = 0; i < rows.size(); ++i)
@@ -1453,6 +1476,11 @@ void SequencerPage::changeListenerCallback (juce::ChangeBroadcaster*)
     else
         for (auto* r : rows)
             r->sync();
+    if (dockRow != nullptr)
+    {
+        if (juce::isPositiveAndBelow (dockRow->track, (int) kit.get().tracks.size())) dockRow->sync();
+        else                                                                        dockRow.reset();
+    }
 
     updateLengthBoxes();
     patternBar->repaint();
@@ -1481,6 +1509,8 @@ void SequencerPage::timerCallback()
         playingChain = chain;
         for (auto* r : rows)
             r->repaint();
+        if (dockRow != nullptr)
+            dockRow->repaint();
         patternBar->repaint();
         accent->repaint();
     }

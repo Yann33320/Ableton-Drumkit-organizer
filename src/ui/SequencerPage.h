@@ -29,6 +29,11 @@ public:
 
     std::function<void (int)> onEditSound; // clic sur la forme d'onde d'une piste
     void selectPattern (int);
+
+    // Carte : la ligne complète d'une piste, affichée en bas de la Carte (même mise en page).
+    void showDockRow (juce::Component& host, int track, juce::Rectangle<int> bounds);
+    void hideDockRow();
+    int getDockTrack() const;
     void closePluginWindows();
 
     // Positions des colonnes de réglages, partagées par l'en-tête et chaque ligne.
@@ -60,6 +65,7 @@ private:
     std::unique_ptr<PatternBar> patternBar;
     juce::Component rowsArea;
     juce::OwnedArray<Row> rows;
+    std::unique_ptr<Row> dockRow;
     std::unique_ptr<AccentEditor> accent;
     juce::OwnedArray<EffectSlot> effects;
 

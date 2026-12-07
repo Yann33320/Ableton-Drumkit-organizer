@@ -103,6 +103,8 @@ void SequencerEngine::start (Voice& v, const EngineSnapshot& s, int index, float
 
 void SequencerEngine::render (const Outputs& out, int numSamples, const Host& host, const juce::MidiBuffer& midi) noexcept
 {
+    if (hostPlaying.load() && ! host.playing)
+        internalPlaying = false;              // Ableton s'arrête : le plugin aussi (une seule lecture)
     hostPlaying = host.playing;
     hostBpm = host.bpm;
 

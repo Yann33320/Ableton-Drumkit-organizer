@@ -44,6 +44,18 @@ struct Track
     juce::String dna;
     float tone = 0.0f;             // -1 sourd .. +1 brillant
     float filter = 0.0f;           // -1 passe-bas .. 0 neutre .. +1 passe-haut
+    int filterType = 0;            // circuit du filtre, voir FilterType
+    float drive = 0.0f;            // 0..1 : saturation avant le filtre (volume compensé)
+    float resonance = 0.2f;        // 0..1
+    bool keepLow = true;           // garder le grave quand la résonance monte (passe-bas)
+    int voices = 4;                // 1 = Mono (le coup précédent s'éteint en micro-fondu) .. 8
+
+    // Accentuation propre à la piste : une valeur 0..1 par case, dessinée ou partie d'une forme.
+    std::vector<float> accent = std::vector<float> (64, 1.0f);   // Kit::maxSteps valeurs
+    float accentAmount = 0.0f;     // 0 : sans effet .. 1 : pleine profondeur
+    bool accentOn = true;          // case « A » de la ligne : l'accentuation s'applique à cette piste
+    int accentShape = -1;          // dernière forme choisie (-1 : dessinée à la main)
+    int accentPeriod = 4;          // période des formes, en cases (2 = 1/8, 4 = 1/4, 8 = 1/2)
     float velSens = 0.5f;          // 0 : vélocité ignorée .. 1 : pleine
     bool reverse = false;
     int choke = 0;                 // groupe de coupure, 0 = aucun, 1..4
@@ -83,6 +95,11 @@ struct Track
     static float gainOf (float level);       // 0..1 → gain linéaire (-60 dB .. +6 dB)
 };
 
+// Circuits du filtre de piste (pensés pour les drums).
+enum FilterType { filterSvf, filterMs2, filterDfm, filterPrd, filterDiode, numFilterTypes };
+juce::String filterTypeName (int type);          // « SVF », « MS2 »…
+juce::String filterTypeDescription (int type);   // une phrase
+
 // Un groove importé d'Ableton (.agr) : pour chacune des 16 doubles-croches d'une mesure,
 // le décalage (en cases) et la vélocité relative.
 struct Groove
@@ -119,9 +136,12 @@ struct Kit
     std::vector<Track> tracks;
     int nextId = 1;
 
-    std::vector<float> accent;                   // une valeur 0..1 par case
-    float accentAmount = 0.0f;                   // 0 : sans effet .. 1 : pleine profondeur
-    bool accentOn = true;                        // bouton à gauche de la grille d'accentuation
+    bool accentOn = true;                        // bouton général à gauche de la grille d'accentuation
+                                                 // (les courbes sont propres à chaque piste)
+    // Lecture : pattern affiché seul (même si un ordre de lecture existe), ou ordre de lecture
+    // depuis la position chainStart. Le plugin prend le dessus sur la position d'Ableton.
+    bool soloPattern = false;
+    int chainStart = 0;
 
     std::vector<Groove> grooves;                 // grooves importés (.agr)
     float tuning = 440.0f;                       // référence de l'accordeur (La 4)
@@ -165,12 +185,14 @@ struct Kit
     struct Position { int chainIndex = 0, pattern = 0, step = 0; };
     int totalSteps() const;                      // longueur d'un tour complet de l'ordre de lecture
     Position locate (juce::int64 absoluteStep) const;
-    float accentAt (int step) const;             // multiplicateur de vélocité (1 = sans effet)
+    bool playsChain() const                      { return ! chain.empty() && ! soloPattern; }
+    int chainOffset() const;                     // cases avant chainStart dans l'ordre de lecture
+    float accentAt (const Track&, int step) const;   // multiplicateur de vélocité (1 = sans effet)
 
     // Courbes d'accentuation de départ (modifiables ensuite à la main) : 0 plat, 1 sinus,
     // 2 triangle, 3 rampe montante, 4 rampe descendante. period = cases par cycle
     // (2 = croche 1/8, 4 = noire 1/4, 8 = blanche 1/2).
-    void applyAccentShape (int shape, int period);
+    static void applyAccentShape (Track&, int shape, int period);
 
     // Sauvegarde : projet Ableton, fichier .twinless, annulation.
     juce::ValueTree toTree() const;

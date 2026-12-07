@@ -7,10 +7,15 @@ using namespace layout;
 namespace
 {
     // Texte de la fenêtre « Quoi de neuf » : à réécrire à chaque version.
-    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.1.2";
+    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.2.1";
     const char* const whatsNewItems[] = {
-        "Espace = Play / Stop, le même partout : dans toutes les fenêtres du plugin, et avec Ableton. Synchro Ableton allumée : Espace lance et arrête Ableton, et le plugin suit (une seule lecture). Synchro éteinte ou version autonome : Espace lance et arrête le plugin.",
-        "Les boutons ne « volent » plus la touche Espace après un clic, et quand Ableton s'arrête, le plugin s'arrête aussi." };
+        "Plus de clics : un coup qui en coupe un autre, la fin d'un son, un son changé, Muet / Solo, un réglage tourné pendant la lecture passent tous par un micro-fondu.",
+        "Voix par piste (à la place du bouton G) : Mono, le coup précédent s'éteint en douceur (808), ou 2 à 8 voix qui se superposent (roulements).",
+        "Filtre : Drive et circuits SVF, MS2, DFM, PRD et Diode, résonance, « garder le grave ». Clic sous la glissière du filtre.",
+        "Accentuation propre à chaque piste, case « A » par piste, boutons 1/8, 1/4, 1/2 actifs. Enveloppe aux poignées comme dans Ableton.",
+        "Clic sur un pattern : il est joué seul, même avec un ordre de lecture ; clic dans l'ordre : tout l'ordre depuis là. « + » copie le pattern A. Notes MIDI à partir de Do 3 (C3).",
+        "Carte : plus de noms écrits dessus, volet de droite deux fois plus fin, nom du son en haut, interrupteur Disque / Globe, dézoom plus loin, recherche qui marche (Échap, Entrée, clic ailleurs) et qui mène au son trouvé le plus proche, clic droit sur un filtre pour l'enlever.",
+        "Aide au survol en bas à gauche, numéro de version, nouveau logo, roue crantée pour les réglages, flamme pour l'échange à chaud." };
 }
 
 //==============================================================================
@@ -309,6 +314,81 @@ public:
 };
 
 //==============================================================================
+// Aide au survol (3.2.1), fixe en bas à gauche comme la « Vue d'aide » d'Ableton : quand la souris
+// passe sur un bouton, un réglage ou une zone, une explication courte s'affiche. Aucun clic.
+class Workspace::HelpPanel final : public juce::Component, private juce::Timer
+{
+public:
+    static constexpr int height = 112;
+
+    HelpPanel()
+    {
+        setInterceptsMouseClicks (false, false);
+        startTimerHz (12);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (theme::background);
+        g.fillRect (r);
+        theme::drawLine (g, r.withHeight (1.0f));
+        auto in = r.reduced (18.0f, 12.0f);
+
+        g.setFont (theme::label());
+        g.setColour (theme::accent);
+        g.drawText ("AIDE", in.removeFromTop (14.0f), juce::Justification::centredLeft);
+        in.removeFromTop (4.0f);
+
+        if (text.isEmpty())
+        {
+            g.setFont (theme::body (11.5f));
+            g.setColour (theme::textFaint);
+            g.drawFittedText (juce::String::fromUTF8 ("Survolez un bouton ou un réglage : son rôle s'affiche ici."),
+                              in.toNearestInt(), juce::Justification::topLeft, 3, 1.0f);
+            return;
+        }
+        if (title.isNotEmpty())
+        {
+            g.setFont (theme::bold (12.5f));
+            g.setColour (theme::text);
+            g.drawText (title, in.removeFromTop (18.0f), juce::Justification::centredLeft, true);
+        }
+        g.setFont (theme::body (11.5f));
+        g.setColour (theme::textDim);
+        g.drawFittedText (text, in.toNearestInt(), juce::Justification::topLeft, title.isNotEmpty() ? 4 : 5, 1.0f);
+    }
+
+private:
+    void timerCallback() override
+    {
+        auto* under = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+        juce::String newTitle, newText;
+        for (auto* c = under; c != nullptr; c = c->getParentComponent())
+            if (auto* client = dynamic_cast<juce::TooltipClient*> (c))
+            {
+                const auto t = client->getTooltip();
+                if (t.isEmpty())
+                    continue;
+                newText = t;
+                if (auto* b = dynamic_cast<juce::Button*> (c))
+                    newTitle = b->getButtonText();
+                break;
+            }
+        // On garde le dernier texte un instant quand la souris passe dans un espace vide.
+        if (newText.isEmpty() && under != nullptr && getTopLevelComponent() != under->getTopLevelComponent())
+            return;
+        if (newText != text || newTitle != title)
+        {
+            text = newText;
+            title = newTitle;
+            repaint();
+        }
+    }
+
+    juce::String title, text;
+};
+
 // Bas de la Carte : la ligne complète de la piste qui vient de recevoir un son.
 class Workspace::Dock final : public juce::Component
 {
@@ -427,6 +507,8 @@ Workspace::Workspace (PluginProcessor& p)
     kit.addChangeListener (this);
     state.addChangeListener (this);
     state.windowOpened();
+    help = std::make_unique<HelpPanel>();
+    addAndMakeVisible (*help);
     releaseKeyboard (*this);
 
     showTab (Tab::map);
@@ -495,6 +577,7 @@ void Workspace::openLibrary (LibrarySpace::Page page)
     sequencerPage.setVisible (false);
     tabs->repaint();
     libraryButton->repaint();
+    resized();
 }
 
 void Workspace::closeLibrary()
@@ -509,6 +592,7 @@ void Workspace::closeLibrary()
     sequencerPage.setVisible (tab == Tab::sequencer);
     tabs->repaint();
     libraryButton->repaint();
+    resized();
 }
 
 void Workspace::showWhatsNew()
@@ -657,7 +741,10 @@ void Workspace::resized()
     loadButton.setBounds (k.removeFromRight (70));
     kitName.setBounds (k);
 
-    column.setBounds (r.removeFromLeft (columnWidth + stripWidth));
+    {
+        auto col = r.removeFromLeft (columnWidth + stripWidth);
+        column.setBounds (col.withTrimmedBottom (HelpPanel::height));
+    }
     sequencerPage.setBounds (r);
     if (dock != nullptr && ! juce::isPositiveAndBelow (dock->track, (int) kit.get().tracks.size()))
     {
@@ -671,7 +758,14 @@ void Workspace::resized()
         sequencerPage.showDockRow (*dock, dock->track, { 0, 36, d.getWidth(), rowHeight });
     }
     mapPage.setBounds (r);
+    library.reservedBottom = HelpPanel::height;
     library.setBounds (getLocalBounds().withTrimmedTop (topBarHeight));
+    if (help != nullptr)
+    {
+        help->setBounds (0, getHeight() - HelpPanel::height, libraryOpen ? LibrarySpace::sidebarWidth : columnWidth + stripWidth, HelpPanel::height);
+        if (sampleEditor == nullptr && trackSettings == nullptr && mutation == nullptr && whatsNew == nullptr && splash == nullptr && ! createPanel.isVisible())
+            help->toFront (false);
+    }
     if (createPanel.isVisible())
         createPanel.setBounds (getLocalBounds().withTrimmedTop (topBarHeight));
     if (splash != nullptr)
@@ -695,7 +789,14 @@ void Workspace::paint (juce::Graphics& g)
     theme::drawLogo (g, logo);
     g.setColour (theme::text);
     g.setFont (theme::bold (17.0f).withExtraKerningFactor (0.12f));
-    g.drawText ("TWINLESS", juce::Rectangle<float> (logo.getRight() + 12.0f, logo.getY(), 160.0f, logo.getHeight()), juce::Justification::centredLeft);
+    const auto nameArea = juce::Rectangle<float> (logo.getRight() + 12.0f, logo.getY(), 160.0f, logo.getHeight());
+    g.drawText ("TWINLESS", nameArea, juce::Justification::centredLeft);
+    // Numéro de version, en petit et fin, juste à côté du nom.
+    const auto nameWidth = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), "TWINLESS");
+    g.setFont (theme::body (11.0f));
+    g.setColour (theme::textFaint);
+    g.drawText ("v" + juce::String (JucePlugin_VersionString), nameArea.withTrimmedLeft (nameWidth + 8.0f).translated (0.0f, 2.0f),
+                juce::Justification::centredLeft);
 
     // Pastille du kit.
     const auto ka = kitArea.toFloat();

@@ -751,11 +751,12 @@ struct KitTests final : public juce::UnitTest
 
     void runTest() override
     {
-        beginTest (juce::String::fromUTF8 ("Kit de départ : 8 pistes, notes C1.., pattern A de 16 cases"));
+        beginTest (juce::String::fromUTF8 ("Kit de départ : 8 pistes, notes C3.., pattern A de 16 cases"));
         auto k = Kit::makeDefault();
         expectEquals ((int) k.tracks.size(), 8);
-        expectEquals (k.tracks[0].note, 36);
-        expectEquals (k.tracks[7].note, 43);
+        expectEquals (k.tracks[0].note, 60);
+        expectEquals (k.tracks[7].note, 67);
+        expectEquals (k.tracks[7].voices, 1);   // 808 : Mono
         expectEquals ((int) k.patterns.size(), 1);
         expectEquals (k.patterns[0].length, 16);
         expectEquals (k.tracks[4].choke, 1);
@@ -808,8 +809,12 @@ struct KitTests final : public juce::UnitTest
         k.tracks[0].steps[0][4] = 0.5f;
         k.tracks[1].pitch = -7.0f;
         k.tracks[2].reverse = true;
-        k.accent[3] = 0.25f;
-        k.accentAmount = 0.8f;
+        k.tracks[1].accent[3] = 0.25f;
+        k.tracks[1].accentAmount = 0.8f;
+        k.tracks[1].accentOn = false;
+        k.tracks[2].filterType = filterDfm;
+        k.tracks[2].drive = 0.4f;
+        k.tracks[2].voices = 2;
         k.fx[1].path = "C:/VST3/Reverb.vst3";
         k.name = juce::String::fromUTF8 ("Trap Night é");
         Kit back;
@@ -819,7 +824,24 @@ struct KitTests final : public juce::UnitTest
         expectWithinAbsoluteError (back.tracks[0].steps[0][4], 0.5f, 0.01f);
         expectWithinAbsoluteError (back.tracks[1].pitch, -7.0f, 0.001f);
         expect (back.tracks[2].reverse);
-        expectWithinAbsoluteError (back.accent[3], 0.25f, 0.01f);
+        expectWithinAbsoluteError (back.tracks[1].accent[3], 0.25f, 0.01f);
+        expectWithinAbsoluteError (back.tracks[1].accentAmount, 0.8f, 0.01f);
+        expect (! back.tracks[1].accentOn);
+        expectEquals (back.tracks[2].filterType, (int) filterDfm);
+        expectWithinAbsoluteError (back.tracks[2].drive, 0.4f, 0.001f);
+        expectEquals (back.tracks[2].voices, 2);
+
+        beginTest (juce::String::fromUTF8 ("Ancienne sauvegarde : la courbe d'accentuation du kit va à chaque piste"));
+        {
+            auto tree = Kit::makeDefault().toTree();
+            tree.setProperty ("accent", "1 0.5 1 0.5", nullptr);
+            tree.setProperty ("accentAmount", 0.7f, nullptr);
+            for (auto tr : tree.getChildWithName ("Tracks"))
+                tr.removeProperty ("accent", nullptr);
+            const auto old = Kit::fromTree (tree);
+            expectWithinAbsoluteError (old.tracks[3].accent[1], 0.5f, 0.01f);
+            expectWithinAbsoluteError (old.tracks[3].accentAmount, 0.7f, 0.01f);
+        }
         expect (back.chain == k.chain);
         expectEquals (back.fx[1].path, k.fx[1].path);
         expectEquals (back.nextId, k.nextId);
@@ -943,14 +965,40 @@ struct KitTests final : public juce::UnitTest
             expectEquals (dko::sampletools::detectPitch (noise.data(), (int) noise.size(), 44100.0), 0.0);
         }
 
-        beginTest (juce::String::fromUTF8 ("Accentuation : formes de départ"));
-        m.applyAccentShape (3, 4);
-        expectWithinAbsoluteError (m.accent[0], 0.0f, 0.001f);
-        expectWithinAbsoluteError (m.accent[3], 1.0f, 0.001f);
-        m.accentAmount = 1.0f;
-        expectWithinAbsoluteError (m.accentAt (0), 0.0f, 0.001f);
-        m.accentAmount = 0.0f;
-        expectWithinAbsoluteError (m.accentAt (0), 1.0f, 0.001f);
+        beginTest (juce::String::fromUTF8 ("Accentuation : formes de départ, une courbe par piste"));
+        Kit::applyAccentShape (m.tracks[0], 3, 4);
+        expectWithinAbsoluteError (m.tracks[0].accent[0], 0.0f, 0.001f);
+        expectWithinAbsoluteError (m.tracks[0].accent[3], 1.0f, 0.001f);
+        m.tracks[0].accentAmount = 1.0f;
+        expectWithinAbsoluteError (m.accentAt (m.tracks[0], 0), 0.0f, 0.001f);
+        expectWithinAbsoluteError (m.accentAt (m.tracks[1], 0), 1.0f, 0.001f);   // autre piste : sa propre courbe
+        m.tracks[0].accentOn = false;
+        expectWithinAbsoluteError (m.accentAt (m.tracks[0], 0), 1.0f, 0.001f);   // case de la piste décochée
+        m.tracks[0].accentOn = true;
+        Kit::applyAccentShape (m.tracks[0], 3, 2);                                 // 1/8 : la forme se répète plus vite
+        expectWithinAbsoluteError (m.tracks[0].accent[1], 1.0f, 0.001f);
+        expectWithinAbsoluteError (m.tracks[0].accent[2], 0.0f, 0.001f);
+        m.tracks[0].accentAmount = 0.0f;
+        expectWithinAbsoluteError (m.accentAt (m.tracks[0], 0), 1.0f, 0.001f);
+
+        beginTest (juce::String::fromUTF8 ("Lecture : pattern seul, ou ordre de lecture depuis un pattern"));
+        {
+            Kit c = Kit::makeDefault();
+            c.addPattern (0);
+            c.addPattern (0);
+            c.chain = { 0, 1, 2 };
+            c.editPattern = 2;
+            expectEquals (c.locate (0).pattern, 0);
+            c.soloPattern = true;                      // pattern C seul, malgré l'ordre de lecture
+            expectEquals (c.locate (0).pattern, 2);
+            expectEquals (c.locate (17).pattern, 2);
+            c.soloPattern = false;
+            c.chainStart = 2;                          // l'ordre de lecture repart de C
+            expectEquals (c.locate (0).pattern, 2);
+            expectEquals (c.locate (16).pattern, 0);
+            expectEquals (c.locate (16).chainIndex, 0);
+            expectEquals (c.totalSteps(), 48);
+        }
 
         beginTest ("Moteur : joue les cases, muet, groupes de coupure");
         SequencerEngine engine;
@@ -976,6 +1024,7 @@ struct KitTests final : public juce::UnitTest
         engine.setSnapshot (muted);
         engine.setInternalPlaying (false);
         engine.setInternalPlaying (true);
+        renderPeak (engine, 1024);                 // Muet : le son s'éteint en micro-fondu
         expectWithinAbsoluteError (renderPeak (engine, 44100), 0.0f, 1.0e-6f);
 
         engine.setSnapshot (snap);
@@ -1086,6 +1135,158 @@ struct MutationTests final : public juce::UnitTest
     }
 };
 
+// 3.2.1 : aucun saut brusque dans le son (pas de clic), quelles que soient les coupures.
+struct ClickTests final : public juce::UnitTest
+{
+    ClickTests() : juce::UnitTest ("Clics", "dko") {}
+
+    // Une « 808 » : sinus grave de 2 s qui commence et finit loin de zéro (le pire cas).
+    static std::shared_ptr<SampleData> bass()
+    {
+        auto d = std::make_shared<SampleData>();
+        d->rate = 44100.0;
+        d->forward.setSize (1, 88200);
+        for (int i = 0; i < 88200; ++i)
+            d->forward.setSample (0, i, 0.8f * (float) std::cos (juce::MathConstants<double>::twoPi * 55.0 * i / 44100.0));
+        d->reversed.makeCopyOf (d->forward);
+        for (int i = 0; i < 88200; ++i)
+            d->reversed.setSample (0, i, d->forward.getSample (0, 88199 - i));
+        return d;
+    }
+
+    // Plus grand écart entre deux échantillons voisins (un clic = un grand saut).
+    static float render (SequencerEngine& engine, int samples, std::function<void (int)> each = {})
+    {
+        juce::AudioBuffer<float> out (2, samples);
+        out.clear();
+        SequencerEngine::Host host;
+        juce::MidiBuffer midi;
+        for (int done = 0; done < samples; done += 512)
+        {
+            if (each) each (done);
+            juce::AudioBuffer<float> part (out.getArrayOfWritePointers(), 2, done, juce::jmin (512, samples - done));
+            SequencerEngine::Outputs o;
+            o.main = &part;
+            engine.render (o, part.getNumSamples(), host, midi);
+        }
+        float worst = 0.0f;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const auto* d = out.getReadPointer (ch);
+            for (int i = 1; i < samples; ++i)
+                worst = juce::jmax (worst, std::abs (d[i] - d[i - 1]));
+        }
+        return worst;
+    }
+
+    void runTest() override
+    {
+        // Pente naturelle maximale du sinus (gain de piste et panoramique compris) : un clic la dépasse de loin.
+        const auto natural = 0.8f * juce::MathConstants<float>::twoPi * 55.0f / 44100.0f * 1.5f;
+        const auto limit = natural * 3.0f;
+
+        for (int voices : { 1, 8 })
+        {
+            beginTest ("Roulements sur une 808, " + juce::String (voices) + " voix : pas de clic");
+            SequencerEngine engine;
+            engine.prepare (44100.0);
+            auto snap = std::make_shared<EngineSnapshot>();
+            snap->kit = Kit::makeDefault();
+            snap->kit.sync = false;
+            snap->kit.tempo = 140.0;
+            auto& t = snap->kit.tracks[0];
+            t.voices = voices;
+            for (int st = 0; st < 16; ++st)
+            {
+                t.steps[0][(size_t) st] = st % 3 == 0 ? 1.0f : 0.0f;
+                t.rolls[0][(size_t) st] = 4;
+            }
+            t.edit.end = 0.3f;                    // marqueur de fin au milieu du son
+            snap->samples.assign (snap->kit.tracks.size(), nullptr);
+            snap->samples[0] = bass();
+            engine.setSnapshot (snap);
+            engine.setInternalPlaying (true);
+            const auto worst = render (engine, 44100 * 2);
+            logMessage ("saut max " + juce::String (worst, 4) + " (limite " + juce::String (limit, 4) + ")");
+            expect (worst < limit, "saut brusque : " + juce::String (worst));
+        }
+
+        beginTest (juce::String::fromUTF8 ("Changements pendant la lecture (filtre, Muet, son, circuit) : pas de clic"));
+        {
+            SequencerEngine engine;
+            engine.prepare (44100.0);
+            auto base = std::make_shared<EngineSnapshot>();
+            base->kit = Kit::makeDefault();
+            base->kit.sync = false;
+            base->kit.tracks[0].steps[0][0] = 1.0f;
+            base->samples.assign (base->kit.tracks.size(), nullptr);
+            base->samples[0] = bass();
+            engine.setSnapshot (base);
+            engine.setInternalPlaying (true);
+
+            std::vector<std::shared_ptr<EngineSnapshot>> keep;
+            const auto worst = render (engine, 44100, [&] (int done)
+            {
+                auto s = std::make_shared<EngineSnapshot> (*base);
+                auto& t = s->kit.tracks[0];
+                const auto phase = done / 4096;
+                t.filter = phase % 3 == 0 ? -0.5f : (phase % 3 == 1 ? 0.4f : 0.0f);   // passe-bas ↔ passe-haut ↔ neutre
+                t.filterType = phase % 5;
+                t.drive = phase % 2 == 0 ? 0.6f : 0.0f;
+                t.mute = phase % 4 == 3;
+                t.level = phase % 2 == 0 ? 0.9f : 0.6f;
+                if (phase == 6)
+                    s->samples[0] = bass();       // son remplacé à chaud
+                keep.push_back (s);
+                engine.setSnapshot (s);
+            });
+            logMessage ("saut max " + juce::String (worst, 4));
+            expect (worst < limit, "saut brusque : " + juce::String (worst));
+        }
+
+        beginTest ("Filtre : passe-bas, passe-haut, circuits stables");
+        for (int type = 0; type < numFilterTypes; ++type)
+        {
+            TrackFilter f;
+            f.prepare (44100.0, 256);
+            const auto measure = [&f, type] (float amount, double hz)
+            {
+                f.reset();
+                std::vector<float> l (256), r (256);
+                double peak = 0.0;
+                for (int block = 0; block < 40; ++block)
+                {
+                    for (int i = 0; i < 256; ++i)
+                        l[(size_t) i] = r[(size_t) i] = 0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (block * 256 + i) / 44100.0);
+                    f.process (l.data(), r.data(), 256, { amount, type, 0.0f, 0.2f, true });
+                    if (block > 20)
+                        for (auto v : l) peak = juce::jmax (peak, (double) std::abs (v));
+                }
+                return peak;
+            };
+            const auto lowInLp = measure (-0.7f, 60.0), highInLp = measure (-0.7f, 8000.0);
+            const auto lowInHp = measure (0.7f, 60.0), highInHp = measure (0.7f, 8000.0);
+            expect (highInLp < lowInLp * 0.3, filterTypeName (type) + " passe-bas");
+            expect (lowInHp < highInHp * 0.3, filterTypeName (type) + " passe-haut");
+
+            // Résonance et drive au maximum : le son reste fini et borné.
+            f.reset();
+            juce::Random rnd (type);
+            std::vector<float> l (256), r (256);
+            float peak = 0.0f;
+            for (int block = 0; block < 200; ++block)
+            {
+                for (int i = 0; i < 256; ++i)
+                    l[(size_t) i] = r[(size_t) i] = rnd.nextFloat() * 2.0f - 1.0f;
+                f.process (l.data(), r.data(), 256, { (block % 2 == 0 ? -1.0f : 1.0f) * (float) (block % 50) / 50.0f, type, 1.0f, 1.0f, block % 3 == 0 });
+                for (auto v : l) { expect (std::isfinite (v)); peak = juce::jmax (peak, std::abs (v)); }
+            }
+            expect (peak < 8.0f, filterTypeName (type) + " borne : " + juce::String (peak));
+        }
+    }
+};
+
+static ClickTests clickTests;
 static MutationTests mutationTests;
 
 static KitTests kitTests;

@@ -240,7 +240,7 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
                 perCategory << (perCategory.isEmpty() ? "" : "   ") << Category::name (c) << " " << plan.perCategory[(size_t) c];
         g.setFont (theme::body (11.5f));
         g.setColour (theme::textDim);
-        g.drawFittedText (perCategory, inner.removeFromTop (34.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+        g.drawFittedText (perCategory, inner.removeFromTop (34.0f).toNearestInt(), juce::Justification::centredLeft, 2, 1.0f);
         inner.removeFromTop (6.0f);
 
         const auto warn = [&] (juce::Colour colour, const juce::String& text)
@@ -298,7 +298,7 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
         g.setColour (theme::textDim);
         g.drawFittedText (juce::String::fromUTF8 ("Cette création est inscrite au Journal : « Annuler » y supprime exactement ces copies. "
                                                   "Après un nouveau scan, recréer dans le même dossier n'ajoute que les nouveaux sons."),
-                          inner.removeFromTop (44.0f).toNearestInt(), juce::Justification::topLeft, 3);
+                          inner.removeFromTop (44.0f).toNearestInt(), juce::Justification::topLeft, 3, 1.0f);
     }
     else
     {

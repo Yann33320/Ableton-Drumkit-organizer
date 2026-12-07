@@ -2,7 +2,6 @@
 
 namespace
 {
-    constexpr int sidebarWidth = 228;
     constexpr int headerHeight = 84;
     constexpr int bannerHeight = 44;
     constexpr int navHeight = 42;
@@ -264,7 +263,7 @@ void LibrarySpace::resized()
         navArea.removeFromTop (3);
     }
 
-    helpCard = createNowButton.isVisible() ? sidebar.reduced (16, 0).withTrimmedBottom (22).removeFromBottom (150) : juce::Rectangle<int>();
+    helpCard = createNowButton.isVisible() ? sidebar.reduced (16, 0).withTrimmedBottom (22 + reservedBottom).removeFromBottom (150) : juce::Rectangle<int>();
     if (! helpCard.isEmpty())
         createNowButton.setBounds (helpCard.reduced (16, 0).withTrimmedBottom (16).removeFromBottom (36));
 
@@ -316,7 +315,7 @@ void LibrarySpace::paint (juce::Graphics& g)
         g.setColour (theme::textDim);
         g.setFont (theme::body (12.0f));
         g.drawFittedText (spaced (unique) + juce::String::fromUTF8 (" sons uniques prêts à être copiés dans un nouveau dossier."),
-                          in.removeFromTop (58.0f).toNearestInt(), juce::Justification::centredLeft, 3);
+                          in.removeFromTop (58.0f).toNearestInt(), juce::Justification::centredLeft, 3, 1.0f);
     }
 
     // En-tête : petite ligne d'état en majuscules, puis le titre de la page.

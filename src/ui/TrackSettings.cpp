@@ -2,7 +2,7 @@
 
 namespace
 {
-    constexpr int cardWidth = 760, cardHeight = 660;
+    constexpr int cardWidth = 760, cardHeight = 780;
 
     juce::String signedText (float v, int decimals, const char* unit)
     {
@@ -54,6 +54,9 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
          [] (float v) { return std::abs (v) < 0.01f ? juce::String ("Neutre") : (v < 0.0f ? "Sourd " : "Brillant ") + percent (std::abs (v)); }, -1.0, 1.0, 0.0);
     add ("FILTRE", [] (const dko::Track& t) { return t.filter; }, [] (dko::Track& t, float v) { t.filter = v; },
          [] (float v) { return std::abs (v) < 0.01f ? juce::String ("Aucun") : (v < 0.0f ? "Passe-bas " : "Passe-haut ") + percent (std::abs (v)); }, -1.0, 1.0, 0.0);
+    add ("DRIVE", [] (const dko::Track& t) { return t.drive; }, [] (dko::Track& t, float v) { t.drive = v; },
+         [] (float v) { return v < 0.005f ? juce::String ("Aucun") : percent (v); }, 0.0, 1.0, 0.0);
+    add ("RÉSONANCE", [] (const dko::Track& t) { return t.resonance; }, [] (dko::Track& t, float v) { t.resonance = v; }, percent, 0.0, 1.0, 0.2);
     add ("VÉLOCITÉ", [] (const dko::Track& t) { return t.velSens; }, [] (dko::Track& t, float v) { t.velSens = v; }, percent, 0.0, 1.0, 0.5);
     add ("ENVOI FX 1", [] (const dko::Track& t) { return t.send1; }, [] (dko::Track& t, float v) { t.send1 = v; }, percent, 0.0, 1.0, 0.0);
     add ("ENVOI FX 2", [] (const dko::Track& t) { return t.send2; }, [] (dko::Track& t, float v) { t.send2 = v; }, percent, 0.0, 1.0, 0.0);
@@ -75,6 +78,19 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
         choke.addItem ("Groupe " + juce::String (c), c + 1);
     choke.onChange = [this] { if (! syncing) { const auto v = choke.getSelectedId() - 1, i = index; kit.edit ([i, v] (dko::Kit& kk) { kk.tracks[(size_t) i].choke = v; }); } };
 
+    for (int type = 0; type < dko::numFilterTypes; ++type)
+        circuit.addItem (dko::filterTypeName (type), type + 1);
+    circuit.onChange = [this]
+    {
+        if (! syncing) { const auto v = circuit.getSelectedId() - 1, i = index; kit.edit ([i, v] (dko::Kit& kk) { kk.tracks[(size_t) i].filterType = v; }); }
+        circuit.setTooltip (dko::filterTypeDescription (circuit.getSelectedId() - 1));
+    };
+
+    voices.addItem (juce::String::fromUTF8 ("Mono (coup précédent en fondu)"), 1);
+    for (int v : { 2, 3, 4, 6, 8 })
+        voices.addItem (juce::String (v) + " voix", v);
+    voices.onChange = [this] { if (! syncing) { const auto v = voices.getSelectedId(), i = index; kit.edit ([i, v] (dko::Kit& kk) { kk.tracks[(size_t) i].voices = v; }); } };
+
     groove.onChange = [this]
     {
         if (syncing) return;
@@ -89,10 +105,10 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
         });
     };
 
-    for (auto* c : { &output, &note, &choke, &groove })
+    for (auto* c : { &output, &note, &choke, &groove, &circuit, &voices })
         addAndMakeVisible (*c);
 
-    for (auto* b : { &reverse, &mute, &solo })
+    for (auto* b : { &reverse, &mute, &solo, &keepLow })
     {
         theme::makeChip (*b);
         addAndMakeVisible (*b);
@@ -100,6 +116,8 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
     reverse.onClick = [this] { const auto i = index; kit.edit ([i] (dko::Kit& kk) { kk.tracks[(size_t) i].reverse = ! kk.tracks[(size_t) i].reverse; }); };
     mute.onClick    = [this] { const auto i = index; kit.edit ([i] (dko::Kit& kk) { kk.tracks[(size_t) i].mute = ! kk.tracks[(size_t) i].mute; }); };
     solo.onClick    = [this] { const auto i = index; kit.edit ([i] (dko::Kit& kk) { kk.tracks[(size_t) i].solo = ! kk.tracks[(size_t) i].solo; }); };
+    keepLow.setTooltip (juce::String::fromUTF8 ("Le grave et le niveau restent quand la résonance monte (passe-bas des circuits PRD et Diode surtout)"));
+    keepLow.onClick = [this] { const auto i = index; kit.edit ([i] (dko::Kit& kk) { kk.tracks[(size_t) i].keepLow = ! kk.tracks[(size_t) i].keepLow; }); };
 
     theme::makePrimary (editSound);
     editSound.onClick = [this] { if (onEditSound) onEditSound (index); };
@@ -147,6 +165,10 @@ void TrackSettings::sync()
     output.setSelectedId (t.output + 1, juce::dontSendNotification);
     note.setSelectedId (t.note + 1, juce::dontSendNotification);
     choke.setSelectedId (t.choke + 1, juce::dontSendNotification);
+    circuit.setSelectedId (t.filterType + 1, juce::dontSendNotification);
+    circuit.setTooltip (dko::filterTypeDescription (t.filterType));
+    voices.setSelectedId (juce::jlimit (1, 8, t.voices) == 5 || t.voices == 7 ? t.voices - 1 : juce::jlimit (1, 8, t.voices), juce::dontSendNotification);
+    keepLow.setToggleState (t.keepLow, juce::dontSendNotification);
 
     groove.clear (juce::dontSendNotification);
     for (int g = 0; g < dko::Kit::numBuiltInGrooves; ++g)
@@ -174,7 +196,7 @@ void TrackSettings::resized()
     closeButton.setBounds (c.getRight() - 32 - 40, c.getY() + 24, 40, 40);
 
     // Deux colonnes de glissières : libellé au-dessus, valeur à droite.
-    auto body = c.reduced (32, 0).withTrimmedTop (96).withTrimmedBottom (150);
+    auto body = c.reduced (32, 0).withTrimmedTop (96).withTrimmedBottom (226);
     const auto colWidth = (body.getWidth() - 40) / 2;
     const auto perCol = (knobs.size() + 1) / 2;
     const auto rowH = body.getHeight() / perCol;
@@ -184,13 +206,20 @@ void TrackSettings::resized()
         knobs[i]->slider.setBounds (body.getX() + col * (colWidth + 40), body.getY() + row * rowH + 18, colWidth, 22);
     }
 
-    auto bottom = c.reduced (32, 0).withTop (c.getBottom() - 140).withHeight (60);
+    auto bottom = c.reduced (32, 0).withTop (c.getBottom() - 216).withHeight (60);
     const auto w = (bottom.getWidth() - 3 * 12) / 4;
     for (auto* box : { &output, &note, &choke, &groove })
     {
         box->setBounds (bottom.removeFromLeft (w).withTrimmedTop (22).withHeight (32));
         bottom.removeFromLeft (12);
     }
+    auto second = c.reduced (32, 0).withTop (c.getBottom() - 146).withHeight (60);
+    for (auto* box : { &circuit, &voices })
+    {
+        box->setBounds (second.removeFromLeft (w).withTrimmedTop (22).withHeight (32));
+        second.removeFromLeft (12);
+    }
+    keepLow.setBounds (second.removeFromLeft (w).withTrimmedTop (22).withHeight (32));
 
     auto last = c.reduced (32, 0).withTop (c.getBottom() - 70).withHeight (40);
     editSound.setBounds (last.removeFromRight (180));
@@ -237,9 +266,9 @@ void TrackSettings::paint (juce::Graphics& g)
         g.drawText (knob->text ((float) knob->slider.getValue()), r, juce::Justification::centredRight);
     }
 
-    const char* boxLabels[] = { "SORTIE VERS ABLETON", "NOTE MIDI", "GROUPE DE COUPURE", "GROOVE" };
+    const char* boxLabels[] = { "SORTIE VERS ABLETON", "NOTE MIDI", "GROUPE DE COUPURE", "GROOVE", "CIRCUIT DU FILTRE", "VOIX" };
     int i = 0;
-    for (auto* box : { &output, &note, &choke, &groove })
+    for (auto* box : { &output, &note, &choke, &groove, &circuit, &voices })
     {
         g.setFont (theme::label());
         g.setColour (theme::textDim);

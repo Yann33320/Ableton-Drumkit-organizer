@@ -51,6 +51,7 @@ public:
     class Splash;
     class WhatsNew;
     class Dock;
+    class HelpPanel;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -86,7 +87,8 @@ private:
     std::unique_ptr<SampleEditor> sampleEditor;
     std::unique_ptr<TrackSettings> trackSettings;
     std::unique_ptr<MutationWindow> mutation;
-    std::unique_ptr<Dock> dock;                  // Carte : ligne du séquenceur de la piste qui vient de recevoir un son
+    std::unique_ptr<Dock> dock;
+    std::unique_ptr<HelpPanel> help;            // aide au survol, fixe en bas à gauche (comme la Vue d'aide d'Ableton)                  // Carte : ligne du séquenceur de la piste qui vient de recevoir un son
     std::unique_ptr<juce::FileChooser> chooser;
 
     std::vector<std::pair<int, std::vector<float>>> clipboard;   // pattern copié : (id de piste, cases)
@@ -110,7 +112,6 @@ private:
     PluginProcessor& processor;
     theme::LookAndFeel lookAndFeel;
     std::unique_ptr<Workspace> workspace;
-    juce::TooltipWindow tooltips { this, 600 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

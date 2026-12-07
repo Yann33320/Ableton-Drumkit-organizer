@@ -255,7 +255,7 @@ void LibraryPage::paint (juce::Graphics& g)
     juce::String text = juce::String::fromUTF8 ("Glissez un dossier ici pour l'ajouter. Les fichiers d'origine sont seulement lus, jamais modifiés.");
     if (s.unreadable > 0)
         text << "\n" << s.unreadable << juce::String::fromUTF8 (" fichier(s) illisible(s) ignoré(s).");
-    g.drawFittedText (text, info.toNearestInt(), juce::Justification::topLeft, 2);
+    g.drawFittedText (text, info.toNearestInt(), juce::Justification::topLeft, 2, 1.0f);
 
     if (dragging)
     {

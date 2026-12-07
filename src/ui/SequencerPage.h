@@ -28,7 +28,8 @@ public:
     void showGroovePool (juce::Component& anchor);   // fenêtre des grooves utilisés dans le kit
 
     std::function<void (int)> onEditSound; // clic sur la forme d'onde d'une piste
-    void selectPattern (int);
+    void selectPattern (int);              // clic sur un pattern : il est affiché et joué seul
+    void playChainFrom (int chainIndex);   // clic dans l'ordre de lecture : tout l'ordre, depuis ce pattern
 
     // Carte : la ligne complète d'une piste, affichée en bas de la Carte (même mise en page).
     void showDockRow (juce::Component& host, int track, juce::Rectangle<int> bounds);
@@ -39,7 +40,7 @@ public:
     // Positions des colonnes de réglages, partagées par l'en-tête et chaque ligne.
     struct Columns
     {
-        juce::Range<int> sound, level, pan, env, pitch, tone, filter, vel, play, sends, grid, groove, nudge;
+        juce::Range<int> sound, level, pan, env, pitch, tone, filter, vel, play, sends, acc, grid, groove, nudge;
     };
     Columns columns() const;
     int stepsPerPage() const;              // cases visibles d'un coup (16 si la place manque)

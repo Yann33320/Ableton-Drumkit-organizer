@@ -120,18 +120,25 @@ juce::ColourGradient mainGradient (juce::Rectangle<float> r)
 
 void drawLogo (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    g.setGradientFill (juce::ColourGradient (accentDark, r.getX(), r.getY(), lime, r.getRight(), r.getBottom(), false));
-    g.fillRoundedRectangle (r, r.getWidth() * 0.3f);
+    // Twinless (3.2.1) : deux sons jumeaux, il n'en reste qu'un. Un disque ambre plein
+    // et, décalé derrière lui, le contour en pointillés de son double effacé.
+    const auto s = juce::jmin (r.getWidth(), r.getHeight());
+    const auto d = s * 0.62f;
+    const auto ghost = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX() + s * 0.13f, r.getCentreY() - s * 0.1f });
+    const auto solid = juce::Rectangle<float> (d, d).withCentre ({ r.getCentreX() - s * 0.13f, r.getCentreY() + s * 0.1f });
 
-    const auto pad = r.getWidth() * 0.23f, gap = r.getWidth() * 0.1f;
-    const auto cell = (r.getWidth() - 2.0f * pad - gap) * 0.5f;
-    for (int i = 0; i < 4; ++i)
-    {
-        const juce::Rectangle<float> c (r.getX() + pad + (float) (i % 2) * (cell + gap),
-                                        r.getY() + pad + (float) (i / 2) * (cell + gap), cell, cell);
-        g.setColour (i == 0 ? theme::text : juce::Colours::black.withAlpha (0.55f));
-        g.fillRoundedRectangle (c, 2.0f);
-    }
+    juce::Path ring;
+    ring.addEllipse (ghost.reduced (s * 0.02f));
+    juce::Path dashed;
+    const float dashes[] = { s * 0.07f, s * 0.055f };
+    juce::PathStrokeType (juce::jmax (1.0f, s * 0.045f)).createDashedStroke (dashed, ring, dashes, 2);
+    g.setColour (theme::text.withAlpha (0.55f));
+    g.fillPath (dashed);
+
+    g.setGradientFill (juce::ColourGradient (lime, solid.getX(), solid.getY(), accentDark, solid.getRight(), solid.getBottom(), false));
+    g.fillEllipse (solid);
+    g.setColour (juce::Colours::white.withAlpha (0.22f));       // reflet
+    g.fillEllipse (solid.reduced (d * 0.26f).translated (-d * 0.1f, -d * 0.12f).withHeight (d * 0.22f));
 }
 
 void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Colour c, float thickness)
@@ -165,15 +172,25 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             p.startNewSubPath (4, 12); p.lineTo (20, 12);
             p.startNewSubPath (4, 18); p.lineTo (14, 18);
             break;
-        case 6: // Réglages : soleil
-            p.addEllipse (9, 9, 6, 6);
-            for (int k = 0; k < 8; ++k)
+        case 6: // Réglages : roue crantée
+        {
+            constexpr int teeth = 8;
+            for (int k = 0; k < teeth; ++k)
             {
-                const auto a = juce::MathConstants<float>::pi * 0.25f * (float) k;
-                p.startNewSubPath (12 + 7.0f * std::cos (a), 12 + 7.0f * std::sin (a));
-                p.lineTo (12 + 9.5f * std::cos (a), 12 + 9.5f * std::sin (a));
+                const auto a = juce::MathConstants<float>::twoPi * (float) k / (float) teeth;
+                const auto step = juce::MathConstants<float>::twoPi / (float) teeth;
+                const float angles[] = { a - step * 0.5f, a - step * 0.22f, a - step * 0.14f, a + step * 0.14f, a + step * 0.22f };
+                const float radii[]  = { 7.0f, 7.0f, 9.6f, 9.6f, 7.0f };
+                for (int j = 0; j < 5; ++j)
+                {
+                    const auto x = 12.0f + radii[j] * std::cos (angles[j]), y = 12.0f + radii[j] * std::sin (angles[j]);
+                    if (k == 0 && j == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                }
             }
+            p.closeSubPath();
+            p.addEllipse (9.0f, 9.0f, 6.0f, 6.0f);
             break;
+        }
         case 8: // Lecture : triangle (plein)
         {
             juce::Path t; t.addTriangle (8, 5, 8, 19, 19, 12);
@@ -255,11 +272,19 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             p.startNewSubPath (6, 6); p.lineTo (18, 18);
             p.startNewSubPath (18, 6); p.lineTo (6, 18);
             break;
-        case 23: // Échange à chaud : deux flèches qui tournent
-            p.addCentredArc (12, 12, 7.5f, 7.5f, 0.0f, -1.2f, 1.75f, true);
-            p.startNewSubPath (15.0f, 2.8f); p.lineTo (18.6f, 4.4f); p.lineTo (17.6f, 8.4f);
-            p.addCentredArc (12, 12, 7.5f, 7.5f, 0.0f, 1.94f, 4.89f, true);
-            p.startNewSubPath (9.0f, 21.2f); p.lineTo (5.4f, 19.6f); p.lineTo (6.4f, 15.6f);
+        case 23: // Échange à chaud : petite flamme
+            p.startNewSubPath (12.0f, 21.5f);
+            p.cubicTo (7.4f, 21.5f, 5.2f, 18.2f, 6.0f, 14.4f);
+            p.cubicTo (6.7f, 11.2f, 9.6f, 9.6f, 10.0f, 6.4f);
+            p.cubicTo (10.2f, 4.9f, 11.0f, 3.5f, 12.6f, 2.6f);
+            p.cubicTo (13.2f, 6.2f, 18.6f, 8.8f, 18.4f, 14.6f);
+            p.cubicTo (18.2f, 18.8f, 15.6f, 21.5f, 12.0f, 21.5f);
+            p.closeSubPath();
+            p.startNewSubPath (12.0f, 21.5f);
+            p.cubicTo (10.0f, 21.5f, 9.2f, 19.6f, 9.7f, 18.0f);
+            p.cubicTo (10.2f, 16.4f, 11.8f, 15.6f, 12.2f, 13.4f);
+            p.cubicTo (13.8f, 14.8f, 14.9f, 16.6f, 14.5f, 18.5f);
+            p.cubicTo (14.2f, 20.3f, 13.3f, 21.5f, 12.0f, 21.5f);
             break;
         case 25: // Muter : double brin (ADN)
             for (int k = 0; k < 2; ++k)
@@ -453,7 +478,7 @@ void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, 
 
     g.setColour (colour);
     g.setFont (getTextButtonFont (b, b.getHeight()));
-    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (8, 0), juce::Justification::centred, 1);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (8, 0), juce::Justification::centred, 1, 1.0f);
 }
 
 void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)

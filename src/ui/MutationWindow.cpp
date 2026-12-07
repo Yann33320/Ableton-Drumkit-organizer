@@ -714,7 +714,7 @@ void MutationWindow::paint (juce::Graphics& g)
     g.setFont (theme::title (22.0f));
     g.setColour (theme::text);
     g.drawFittedText (kitMode ? original.name : syn::familyName (family) + fromUtf8 ("  ·  ") + (t.sample.isEmpty() ? fromUtf8 ("Piste vide") : juce::File (t.sample).getFileNameWithoutExtension()),
-                      head.toNearestInt(), juce::Justification::centredLeft, 1);
+                      head.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
 
     // Schéma : graine au centre, variantes autour.
     const auto now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
@@ -855,7 +855,7 @@ void MutationWindow::paint (juce::Graphics& g)
         const auto labelArea = juce::Rectangle<float> (lb.getRight() + 8.0f, lb.getY() - 4.0f, 128.0f, 26.0f);
         g.setFont (theme::body (12.0f));
         g.setColour (isLocked ? theme::textDim : theme::text);
-        g.drawFittedText (fromUtf8 (syn::info (p).label), labelArea.toNearestInt(), juce::Justification::centredLeft, 1);
+        g.drawFittedText (fromUtf8 (syn::info (p).label), labelArea.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
 
         if (kitMode)
             continue;
@@ -884,7 +884,7 @@ void MutationWindow::paint (juce::Graphics& g)
         g.setColour (theme::textFaint);
         g.drawFittedText (fromUtf8 ("Glissement de hauteur : départ ") + valueText (syn::glide, seed->get (syn::glide)) + fromUtf8 (", durée ")
                               + valueText (syn::glideTime, seed->get (syn::glideTime)) + fromUtf8 (" (mesuré sur le son d'origine, fixe)"),
-                          fixed.toNearestInt(), juce::Justification::topLeft, 2);
+                          fixed.toNearestInt(), juce::Justification::topLeft, 2, 1.0f);
     }
 }
 

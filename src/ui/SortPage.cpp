@@ -507,7 +507,7 @@ void SortPage::paint (juce::Graphics& g)
         const auto text = results == nullptr || results->sounds.empty()
                               ? juce::String::fromUTF8 ("Aucun scan pour l'instant.\nAjoutez un dossier dans la page Bibliothèque.")
                               : juce::String::fromUTF8 ("Aucun son dans cette catégorie.");
-        g.drawFittedText (text, list.getBounds(), juce::Justification::centred, 3);
+        g.drawFittedText (text, list.getBounds(), juce::Justification::centred, 3, 1.0f);
     }
 
     // Pied de page : ce qui ira dans la bibliothèque.

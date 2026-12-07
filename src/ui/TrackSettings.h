@@ -40,8 +40,9 @@ private:
     int index;
     bool syncing = false;
     juce::OwnedArray<Knob> knobs;
-    juce::ComboBox output, note, choke, groove;
+    juce::ComboBox output, note, choke, groove, circuit, voices;
     juce::TextButton reverse { juce::String::fromUTF8 ("Lecture à l'envers") }, mute { "Muet" }, solo { "Solo" };
+    juce::TextButton keepLow { "Garder le grave" };
     juce::TextButton editSound { juce::String::fromUTF8 ("Édition du son…") }, mutate { juce::String::fromUTF8 ("Muter…") };
     widgets::IconButton closeButton { 22 };
 

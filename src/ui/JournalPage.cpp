@@ -154,6 +154,6 @@ void JournalPage::paint (juce::Graphics& g)
         g.setColour (theme::textDim);
         g.setFont (theme::body());
         g.drawFittedText (juce::String::fromUTF8 ("Aucune bibliothèque créée pour l'instant.\nPage Tri : « Créer la bibliothèque propre… »."),
-                          list.getBounds(), juce::Justification::centred, 3);
+                          list.getBounds(), juce::Justification::centred, 3, 1.0f);
     }
 }

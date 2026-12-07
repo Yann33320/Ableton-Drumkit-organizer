@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "core/Kit.h"
+#include "core/TrackFilter.h"
 
 // Le son d'une piste, tel que lu dans le fichier (au plus 60 s, 2 canaux), et sa version inversée.
 struct SampleData
@@ -21,9 +22,12 @@ struct EngineSnapshot
 };
 
 // Moteur du séquenceur, appelé par le fil audio : calcule quelles cases tombent dans chaque
-// bloc (tempo et lecture d'Ableton, ou lecture interne), joue une voix par piste
-// (hauteur, enveloppe, tonalité, filtre, panoramique, groupes de coupure), et répartit
-// le son entre la sortie principale, les sorties séparées et les deux envois d'effets.
+// bloc (tempo et lecture d'Ableton, ou lecture interne), joue jusqu'à 8 voix par piste
+// (hauteur, enveloppe, tonalité, filtre avec drive, panoramique, groupes de coupure), et
+// répartit le son entre la sortie principale, les sorties séparées et les deux envois d'effets.
+// 3.2.1 : aucune coupure nette (pas de clic) : un coup coupé, un son changé, un groupe de
+// coupure, Muet / Solo, un changement de niveau ou de filtre passent tous par un micro-fondu,
+// et chaque son a un micro-fondu d'entrée et de sortie automatique.
 class SequencerEngine
 {
 public:
@@ -36,6 +40,10 @@ public:
     // Lecture interne (bouton Play du plugin).
     void setInternalPlaying (bool);
     bool isInternalPlaying() const                 { return internalPlaying.load(); }
+
+    // Le pattern choisi (ou le départ de l'ordre de lecture) a changé : la lecture y saute
+    // tout de suite, au même endroit dans la mesure (le plugin prend le dessus sur Ableton).
+    void reanchor()                                { reanchorRequested = true; }
 
     // Écoute d'une piste depuis l'interface (clic sur un pad ou une case).
     void trigger (int trackIndex, float velocity);
@@ -66,6 +74,9 @@ public:
     // Témoin d'activité de chaque piste (déclenchée récemment), pour l'interface.
     float getActivity (int trackIndex) const;
 
+    static constexpr int maxVoices = 8;           // réglage « Voix » d'une piste : 1 (Mono) .. 8
+    static constexpr int voiceSlots = maxVoices + 2;   // + places pour les voix qui s'éteignent
+
 private:
     struct Voice
     {
@@ -78,30 +89,43 @@ private:
         double envRatio = 1.0;                    // multiplicateur de l'enveloppe de hauteur (recalculé tous les 16 éch.)
         juce::int64 releasedAge = -1;             // âge au relâchement (enveloppe de hauteur)
         float panOffset = 0.0f;                   // décalage tiré au hasard (pan aléatoire)
+        float gl = 0.0f, gr = 0.0f;               // gains gauche / droite du bloc précédent (lissés)
+        bool fresh = true;                        // premier bloc : pas de lissage des gains
+        double declick = 0.0;                     // micro-fondu d'entrée (échantillons), plus long si le son ne part pas de zéro
         double from = 0.0, to = 0.0;              // début et fin dans le tampon lu (après inversion)
         double loopFrom = 0.0, loopTo = 0.0;      // boucle (si loop)
         bool loop = false;
-        juce::dsp::StateVariableTPTFilter<float> filter;
-        int filterMode = 0;                       // 0 aucun, -1 passe-bas, +1 passe-haut
+        juce::uint32 order = 0;                   // ordre de départ (la plus ancienne s'éteint en premier)
+    };
+
+    struct TrackState
+    {
+        std::array<Voice, voiceSlots> voices;
+        dko::TrackFilter filter;
         float toneState[2] {};
+        float gain = 0.0f, send[2] {};            // gains de sortie du bloc précédent (lissés)
+        int tail = 0;                             // échantillons à traiter encore après la dernière voix (filtre, tonalité)
+        bool fresh = true;
     };
 
     struct Event { int offset; float velocity; int tune; bool release; };
 
-    void renderTrack (int index, const EngineSnapshot&, Voice&, const Event* events, int numEvents,
+    void renderTrack (int index, const EngineSnapshot&, TrackState&, const Event* events, int numEvents,
                       const Outputs&, int at, int n) noexcept;
-    void start (Voice&, const EngineSnapshot&, int index, float velocity, int tune) noexcept;
+    void start (TrackState&, const EngineSnapshot&, int index, float velocity, int tune) noexcept;
+    juce::uint32 nextOrder = 0;
     bool wasRunning = false;
     juce::Random random;
 
     double rate = 44100.0;
     juce::SpinLock lock;
     std::shared_ptr<const EngineSnapshot> snapshot;
-    std::array<Voice, dko::Kit::maxTracks> voices;
+    std::unique_ptr<TrackState[]> states { new TrackState[(size_t) dko::Kit::maxTracks] };
     juce::AudioBuffer<float> trackBuffer { 2, chunk };
 
     std::atomic<bool> internalPlaying { false }, running { false }, hostPlaying { false };
-    std::atomic<bool> restartInternal { false };
+    std::atomic<bool> restartInternal { false }, reanchorRequested { false };
+    juce::int64 stepOrigin = 0;                   // case absolue où commence le tour (début de lecture)
     double internalPpq = 0.0;
     std::atomic<juce::int64> currentStep { 0 };
     std::atomic<double> currentBpm { 120.0 }, hostBpm { 0.0 };

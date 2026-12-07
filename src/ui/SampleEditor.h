@@ -40,6 +40,7 @@ private:
     void editTrack (std::function<void (dko::Track::Edit&, dko::Track&)>, bool quiet);
     float snapped (float fraction) const;
     void analysePitch();
+    void tuneToNearest();
 
     juce::Rectangle<int> card() const;
     juce::Rectangle<float> waveArea() const;
@@ -62,6 +63,11 @@ private:
     juce::TextButton oneShotButton { "Une fois" }, loopButton { "Boucle" }, snapButton { "Snap" };
     juce::TextButton silenceButton { juce::String::fromUTF8 ("Supprimer le silence du début") }, playButton { juce::String::fromUTF8 ("Écouter") };
     juce::Slider fadeIn, fadeOut, volume;
+    juce::Slider transpose, detune;                 // accordeur : demi-tons + centièmes
+    juce::TextButton tuneButton { "Accorder sur la note" };
+    juce::Slider envAmount, envAttack, envDecay, envSustain, envRelease;   // enveloppe de hauteur
+    std::unique_ptr<juce::Component> envCurve;      // courbe de l'enveloppe, poignées à la souris
+    juce::Rectangle<int> envArea;
     bool syncing = false;
 
     double viewStart = 0.0, viewEnd = 1.0;      // partie visible (zoom)

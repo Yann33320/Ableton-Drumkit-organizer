@@ -42,6 +42,7 @@ public:
     void setHotSwapTrack (int);
     int getHotSwapTrack() const               { return hotSwapTrack; }
     std::function<void (int track)> onHotSwap;
+    std::function<void (int track, bool wholeKit)> onMutate;   // bouton « Muter » (brin d'ADN) et menu
     std::function<void (int track)> onTrackSettings;  // « Réglages de la piste… » (menu)     // la piste (ou -1) vient d'être choisie
 
     // Défilement partagé avec le Séquenceur (les lignes restent alignées).
@@ -65,6 +66,7 @@ private:
     juce::Rectangle<int> muteBounds (int track) const;
     juce::Rectangle<int> soloBounds (int track) const;
     juce::Rectangle<int> swapBounds (int track) const;
+    juce::Rectangle<int> mutateBounds (int track) const;
     juce::Rectangle<int> padBounds (int track) const;
     juce::Rectangle<int> stripBounds (int track) const;
     int maxScroll() const;
@@ -80,7 +82,7 @@ private:
     int scroll = 0;
     int hotSwapTrack = -1;
     int hoverTrack = -1, hoverStrip = -1;
-    bool hoverAdd = false, hoverSwap = false;
+    bool hoverAdd = false, hoverSwap = false, hoverMutate = false;
 
     int downTrack = -1, dropIndex = -1;
     bool reordering = false, downOnStrip = false, midiDragged = false;

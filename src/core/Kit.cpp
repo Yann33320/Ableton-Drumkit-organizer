@@ -103,6 +103,24 @@ bool Track::Edit::isDefault() const
         && stereo == 0 && ! invert && std::abs (gain) < 0.01f;
 }
 
+float Track::PitchEnv::valueAt (double t, double releasedAt) const
+{
+    const auto a = (double) attack * 0.001, d = juce::jmax (0.001, (double) decay * 0.001);
+    const auto r = juce::jmax (0.001, (double) release * 0.001);
+    const auto held = [&] (double x)
+    {
+        if (x < a)      return a > 0.0 ? x / a : 1.0;
+        x -= a;
+        if (x < d)      return 1.0 + ((double) sustain - 1.0) * (1.0 - std::pow (1.0 - x / d, 3.0));
+        return (double) sustain;
+    };
+    if (releasedAt < 0.0 || t < releasedAt)
+        return (float) held (t);
+    const auto from = held (releasedAt);
+    const auto x = (t - releasedAt) / r;
+    return x >= 1.0 ? 0.0f : (float) (from * std::pow (1.0 - x, 3.0));
+}
+
 float Track::gainOf (float level)
 {
     return level <= 0.001f ? 0.0f : juce::Decibels::decibelsToGain (-60.0f + 66.0f * juce::jlimit (0.0f, 1.0f, level));
@@ -508,6 +526,19 @@ juce::ValueTree Kit::toTree() const
         tr.setProperty ("decay", t.decay, nullptr);
         tr.setProperty ("curve", t.curve, nullptr);
         tr.setProperty ("pitch", t.pitch, nullptr);
+        if (std::abs (t.detune) > 0.0f)    tr.setProperty ("detune", t.detune, nullptr);
+        if (t.randomPan > 0.0f)            tr.setProperty ("randomPan", t.randomPan, nullptr);
+        if (t.dna.isNotEmpty())            tr.setProperty ("dna", t.dna, nullptr);
+        if (t.pitchEnv.isOn())
+        {
+            juce::ValueTree pe ("PitchEnv");
+            pe.setProperty ("amount", t.pitchEnv.amount, nullptr);
+            pe.setProperty ("attack", t.pitchEnv.attack, nullptr);
+            pe.setProperty ("decay", t.pitchEnv.decay, nullptr);
+            pe.setProperty ("sustain", t.pitchEnv.sustain, nullptr);
+            pe.setProperty ("release", t.pitchEnv.release, nullptr);
+            tr.appendChild (pe, nullptr);
+        }
         tr.setProperty ("tone", t.tone, nullptr);
         tr.setProperty ("filter", t.filter, nullptr);
         tr.setProperty ("velSens", t.velSens, nullptr);
@@ -641,6 +672,17 @@ Kit Kit::fromTree (const juce::ValueTree& root)
         t.decay = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("decay", 1.0f));
         t.curve = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("curve", 0.5f));
         t.pitch = juce::jlimit (-24.0f, 24.0f, (float) tr.getProperty ("pitch", 0.0f));
+        t.detune = juce::jlimit (-50.0f, 50.0f, (float) tr.getProperty ("detune", 0.0f));
+        t.randomPan = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("randomPan", 0.0f));
+        t.dna = tr.getProperty ("dna").toString();
+        if (auto pe = tr.getChildWithName ("PitchEnv"); pe.isValid())
+        {
+            t.pitchEnv.amount = juce::jlimit (-48.0f, 48.0f, (float) pe.getProperty ("amount", 0.0f));
+            t.pitchEnv.attack = juce::jlimit (0.0f, 2000.0f, (float) pe.getProperty ("attack", 0.0f));
+            t.pitchEnv.decay = juce::jlimit (1.0f, 5000.0f, (float) pe.getProperty ("decay", 120.0f));
+            t.pitchEnv.sustain = juce::jlimit (0.0f, 1.0f, (float) pe.getProperty ("sustain", 0.0f));
+            t.pitchEnv.release = juce::jlimit (1.0f, 5000.0f, (float) pe.getProperty ("release", 50.0f));
+        }
         t.tone = juce::jlimit (-1.0f, 1.0f, (float) tr.getProperty ("tone", 0.0f));
         t.filter = juce::jlimit (-1.0f, 1.0f, (float) tr.getProperty ("filter", 0.0f));
         t.velSens = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("velSens", 0.5f));

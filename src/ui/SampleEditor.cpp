@@ -4,7 +4,7 @@
 
 namespace
 {
-    constexpr int cardWidth = 1060, cardHeight = 680;
+    constexpr int cardWidth = 1180, cardHeight = 820;
     const char* const stereoNames[] = { "Stéréo", "G ↔ D", "Mono" };
 
     juce::String formatMs (double ms)
@@ -12,6 +12,176 @@ namespace
         if (ms >= 1000.0) return juce::String (ms / 1000.0, 2) + " s";
         return juce::String (juce::roundToInt (ms)) + " ms";
     }
+
+    // Courbe de l'enveloppe de hauteur (comme la « Pitch Env » d'un sampler, notre look) :
+    // attaque, decay jusqu'au palier (sustain), palier, release. Trois poignées :
+    // le sommet (glisser : attaque à l'horizontale, quantité à la verticale), le palier
+    // (decay et sustain) et la fin (release). Double-clic : enveloppe remise à zéro.
+    class PitchEnvCurve final : public juce::Component
+    {
+    public:
+        PitchEnvCurve (KitModel& k, int i) : kit (k), index (i) {}
+
+        void paint (juce::Graphics& g) override
+        {
+            const auto* pe = env();
+            const auto r = getLocalBounds().toFloat();
+            g.setColour (theme::panel);
+            g.fillRoundedRectangle (r, theme::smallRadius);
+            if (pe == nullptr)
+                return;
+
+            const auto pts = points (*pe);
+            const auto on = pe->isOn();
+            const auto base = pts[0].y;
+
+            g.setColour (theme::text.withAlpha (0.08f));
+            g.fillRect (r.getX() + 10.0f, base - 0.5f, r.getWidth() - 20.0f, 1.0f);
+
+            juce::Path curve;
+            curve.startNewSubPath (pts[0]);
+            curve.lineTo (pts[1]);
+            for (int k = 1; k <= 32; ++k)
+            {
+                const auto f = (float) k / 32.0f;
+                const auto v = 1.0f + (pe->sustain - 1.0f) * (1.0f - std::pow (1.0f - f, 3.0f));
+                curve.lineTo (pts[1].x + f * (pts[2].x - pts[1].x), yOf (v, *pe));
+            }
+            curve.lineTo (pts[3]);
+            for (int k = 1; k <= 32; ++k)
+            {
+                const auto f = (float) k / 32.0f;
+                curve.lineTo (pts[3].x + f * (pts[4].x - pts[3].x), yOf (pe->sustain * std::pow (1.0f - f, 3.0f), *pe));
+            }
+            const auto colour = on ? theme::accent : theme::textFaint;
+            juce::Path fill (curve);
+            fill.lineTo (pts[4].x, base);
+            fill.closeSubPath();
+            g.setColour (colour.withAlpha (0.12f));
+            g.fillPath (fill);
+            g.setColour (colour);
+            g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+            for (int h = 1; h <= 3; ++h)
+            {
+                const auto p = pts[(size_t) (h == 3 ? 4 : h)];
+                const auto hot = h == hover || h == dragging;
+                g.setColour (theme::background);
+                g.fillRoundedRectangle (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 3.0f);
+                g.setColour (hot ? theme::text : colour);
+                g.drawRoundedRectangle (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 3.0f, 2.0f);
+            }
+
+            g.setFont (theme::mono (11.0f));
+            g.setColour (theme::textDim);
+            g.drawText (on ? (pe->amount > 0.0f ? "+" : "") + juce::String (juce::roundToInt (pe->amount)) + " demi-tons"
+                           : juce::String::fromUTF8 ("Désactivée : réglez la quantité"),
+                        r.reduced (12.0f, 8.0f), juce::Justification::topRight);
+        }
+
+        void mouseMove (const juce::MouseEvent& e) override
+        {
+            const auto h = handleAt (e.position);
+            if (h != hover) { hover = h; repaint(); }
+        }
+
+        void mouseExit (const juce::MouseEvent&) override   { hover = 0; repaint(); }
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragging = handleAt (e.position);
+            if (dragging != 0 && env() != nullptr)
+            {
+                start = *env();
+                kit.beginGesture();
+            }
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (dragging == 0 || env() == nullptr)
+                return;
+            auto pe = start;
+            const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) e.getDistanceFromDragStartY();
+            const auto seg = segment();
+            const auto shift = [&] (float ms, float maxMs, float lo)
+            {
+                const auto x = juce::jlimit (0.0f, seg, xOfMs (ms, maxMs, seg) + dx);
+                return juce::jlimit (lo, maxMs, msOfX (x, maxMs, seg));
+            };
+            if (dragging == 1)
+            {
+                pe.attack = shift (start.attack, 2000.0f, 0.0f);
+                if (std::abs (dy) > 2.0f)
+                    pe.amount = juce::jlimit (-48.0f, 48.0f, std::round (start.amount - dy * 0.25f));
+            }
+            else if (dragging == 2)
+            {
+                pe.decay = shift (start.decay, 5000.0f, 1.0f);
+                const auto h = juce::jmax (1.0f, getHeight() - 36.0f);
+                pe.sustain = juce::jlimit (0.0f, 1.0f, start.sustain - (start.amount < 0.0f ? -dy : dy) / h);
+            }
+            else
+            {
+                pe.release = shift (start.release, 5000.0f, 1.0f);
+            }
+            const auto i = index;
+            kit.editQuiet ([i, pe] (dko::Kit& k) { if (juce::isPositiveAndBelow (i, (int) k.tracks.size())) k.tracks[(size_t) i].pitchEnv = pe; });
+        }
+
+        void mouseUp (const juce::MouseEvent&) override    { dragging = 0; repaint(); }
+
+        void mouseDoubleClick (const juce::MouseEvent&) override
+        {
+            const auto i = index;
+            kit.edit ([i] (dko::Kit& k) { if (juce::isPositiveAndBelow (i, (int) k.tracks.size())) k.tracks[(size_t) i].pitchEnv = {}; });
+        }
+
+    private:
+        const dko::Track::PitchEnv* env() const
+        {
+            const auto& t = kit.get().tracks;
+            return juce::isPositiveAndBelow (index, (int) t.size()) ? &t[(size_t) index].pitchEnv : nullptr;
+        }
+
+        float segment() const      { return (getWidth() - 24.0f) * 0.27f; }
+        static float xOfMs (float ms, float maxMs, float seg)   { return seg * std::log10 (1.0f + ms) / std::log10 (1.0f + maxMs); }
+        static float msOfX (float x, float maxMs, float seg)    { return std::pow (10.0f, x / seg * std::log10 (1.0f + maxMs)) - 1.0f; }
+
+        float yOf (float v, const dko::Track::PitchEnv& pe) const
+        {
+            const auto top = 26.0f, bottom = getHeight() - 10.0f;
+            return pe.amount < 0.0f ? top + v * (bottom - top) : bottom - v * (bottom - top);
+        }
+
+        std::array<juce::Point<float>, 5> points (const dko::Track::PitchEnv& pe) const
+        {
+            const auto seg = segment();
+            const auto x0 = 12.0f;
+            const auto x1 = x0 + xOfMs (pe.attack, 2000.0f, seg);
+            const auto x2 = x1 + xOfMs (pe.decay, 5000.0f, seg);
+            const auto x3 = x2 + (getWidth() - 24.0f) * 0.19f;
+            const auto x4 = x3 + xOfMs (pe.release, 5000.0f, seg);
+            return { { { x0, yOf (0.0f, pe) }, { x1, yOf (1.0f, pe) }, { x2, yOf (pe.sustain, pe) },
+                       { x3, yOf (pe.sustain, pe) }, { x4, yOf (0.0f, pe) } } };
+        }
+
+        int handleAt (juce::Point<float> p) const
+        {
+            const auto* pe = env();
+            if (pe == nullptr) return 0;
+            const auto pts = points (*pe);
+            if (p.getDistanceFrom (pts[1]) < 10.0f) return 1;
+            if (p.getDistanceFrom (pts[2]) < 10.0f) return 2;
+            if (p.getDistanceFrom (pts[4]) < 10.0f) return 3;
+            return 0;
+        }
+
+        KitModel& kit;
+        int index;
+        int hover = 0, dragging = 0;
+        dko::Track::PitchEnv start;
+    };
 }
 
 SampleEditor::SampleEditor (KitModel& k, SequencerEngine& e, AppState& s, int track)
@@ -122,6 +292,51 @@ SampleEditor::SampleEditor (KitModel& k, SequencerEngine& e, AppState& s, int tr
     fadeOut.onValueChange = [this] { if (! syncing) { const auto v = (float) fadeOut.getValue(); editTrack ([v] (dko::Track::Edit& ed, dko::Track&) { ed.fadeOut = v; }, true); } };
     volume.onValueChange  = [this] { if (! syncing) { const auto v = (float) volume.getValue();  editTrack ([v] (dko::Track::Edit& ed, dko::Track&) { ed.gain = v; }, true); } };
 
+    // Accordeur : transposition (demi-tons) et Detune (centièmes), comme dans un sampler.
+    const auto setupPitch = [this] (juce::Slider& sl, double lo, double hi, double step)
+    {
+        sl.setSliderStyle (juce::Slider::LinearHorizontal);
+        sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        sl.setRange (lo, hi, step);
+        sl.setDoubleClickReturnValue (true, 0.0);
+        sl.onDragStart = [this] { kit.beginGesture(); };
+        addAndMakeVisible (sl);
+    };
+    setupPitch (transpose, -24.0, 24.0, 1.0);
+    setupPitch (detune, -50.0, 50.0, 1.0);
+    transpose.onValueChange = [this] { if (! syncing) { const auto v = (float) transpose.getValue(); editTrack ([v] (dko::Track::Edit&, dko::Track& t) { t.pitch = v; }, true); } };
+    detune.onValueChange    = [this] { if (! syncing) { const auto v = (float) detune.getValue();    editTrack ([v] (dko::Track::Edit&, dko::Track& t) { t.detune = v; }, true); } };
+    theme::makeChip (tuneButton);
+    tuneButton.setTooltip ("Règle la transposition et le Detune pour que le son tombe juste sur la note la plus proche");
+    tuneButton.onClick = [this] { tuneToNearest(); };
+    addAndMakeVisible (tuneButton);
+
+    // Enveloppe de hauteur.
+    envCurve = std::make_unique<PitchEnvCurve> (kit, index);
+    addAndMakeVisible (*envCurve);
+    const auto setupEnv = [this] (juce::Slider& sl, double lo, double hi, double mid, double def, double step,
+                                  std::function<void (dko::Track::PitchEnv&, float)> set)
+    {
+        sl.setSliderStyle (juce::Slider::LinearHorizontal);
+        sl.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        sl.setRange (lo, hi, step);
+        if (mid > lo) sl.setSkewFactorFromMidPoint (mid);
+        sl.setDoubleClickReturnValue (true, def);
+        sl.onDragStart = [this] { kit.beginGesture(); };
+        sl.onValueChange = [this, &sl, set]
+        {
+            if (syncing) return;
+            const auto v = (float) sl.getValue();
+            editTrack ([v, set] (dko::Track::Edit&, dko::Track& t) { set (t.pitchEnv, v); }, true);
+        };
+        addAndMakeVisible (sl);
+    };
+    setupEnv (envAmount, -48.0, 48.0, 0.0, 0.0, 1.0, [] (dko::Track::PitchEnv& p, float v) { p.amount = v; });
+    setupEnv (envAttack, 0.0, 2000.0, 100.0, 0.0, 0.1, [] (dko::Track::PitchEnv& p, float v) { p.attack = v; });
+    setupEnv (envDecay, 1.0, 5000.0, 300.0, 120.0, 0.1, [] (dko::Track::PitchEnv& p, float v) { p.decay = v; });
+    setupEnv (envSustain, 0.0, 1.0, 0.0, 0.0, 0.01, [] (dko::Track::PitchEnv& p, float v) { p.sustain = v; });
+    setupEnv (envRelease, 1.0, 5000.0, 300.0, 50.0, 0.1, [] (dko::Track::PitchEnv& p, float v) { p.release = v; });
+
     kit.addChangeListener (this);
     sync();
 }
@@ -181,6 +396,15 @@ void SampleEditor::sync()
     fadeIn.setValue (ed.fadeIn, juce::dontSendNotification);
     fadeOut.setValue (ed.fadeOut, juce::dontSendNotification);
     volume.setValue (ed.gain, juce::dontSendNotification);
+    transpose.setValue (t->pitch, juce::dontSendNotification);
+    detune.setValue (t->detune, juce::dontSendNotification);
+    envAmount.setValue (t->pitchEnv.amount, juce::dontSendNotification);
+    envAttack.setValue (t->pitchEnv.attack, juce::dontSendNotification);
+    envDecay.setValue (t->pitchEnv.decay, juce::dontSendNotification);
+    envSustain.setValue (t->pitchEnv.sustain, juce::dontSendNotification);
+    envRelease.setValue (t->pitchEnv.release, juce::dontSendNotification);
+    tuneButton.setEnabled (pitchHz > 0.0);
+    if (envCurve != nullptr) envCurve->repaint();
 
     const auto fav = t->sample.isNotEmpty() && state.isFavourite (t->sample);
     heartButton.setToggleState (fav, juce::dontSendNotification);
@@ -217,8 +441,27 @@ void SampleEditor::sync()
     }
     if (data != analysed || ! juce::approximatelyEqual (analysedStart, ed.start))
         analysePitch();
+    tuneButton.setEnabled (pitchHz > 0.0);
 
     repaint();
+}
+
+void SampleEditor::tuneToNearest()
+{
+    const auto* t = track();
+    if (t == nullptr || pitchHz <= 0.0)
+        return;
+    // Note la plus proche du son tel qu'il sonne, puis écart total à combler depuis le son brut.
+    const auto now = pitchHz * std::pow (2.0, ((double) t->pitch + (double) t->detune * 0.01) / 12.0);
+    int note = 0;
+    const auto cents = dko::sampletools::centsFromNearest (now, kit.get().tuning, note);
+    const auto total = (double) t->pitch + (double) t->detune * 0.01 - cents * 0.01;   // demi-tons
+    auto semis = std::round (total);
+    auto rest = std::round ((total - semis) * 100.0);
+    semis = juce::jlimit (-24.0, 24.0, semis);
+    rest = juce::jlimit (-50.0, 50.0, rest);
+    const auto p = (float) semis, d = (float) rest;
+    editTrack ([p, d] (dko::Track::Edit&, dko::Track& tr) { tr.pitch = p; tr.detune = d; }, false);
 }
 
 void SampleEditor::analysePitch()
@@ -233,7 +476,9 @@ void SampleEditor::analysePitch()
     // Mono, à partir du début choisi + 20 ms (on évite l'attaque), sur au plus 0,4 s.
     const auto& buf = analysed->forward;
     const auto n = buf.getNumSamples();
-    const auto from = juce::jmin (n - 1, (int) (analysedStart * (float) n) + (int) (0.02 * analysed->rate));
+    // Sons longs (808, kicks avec glissement) : on attend la fin du glissement de hauteur.
+    const auto skip = (double) n / analysed->rate > 0.3 ? 0.1 : 0.02;
+    const auto from = juce::jmin (n - 1, (int) (analysedStart * (float) n) + (int) (skip * analysed->rate));
     const auto length = juce::jmin (n - from, (int) (0.4 * analysed->rate));
     if (length < 1024)
         return;
@@ -264,7 +509,7 @@ juce::Rectangle<int> SampleEditor::card() const
 juce::Rectangle<float> SampleEditor::waveArea() const
 {
     auto r = card().toFloat().reduced (32.0f, 0.0f);
-    return r.withY ((float) card().getY() + 88.0f).withHeight (250.0f);
+    return r.withY ((float) card().getY() + 88.0f).withHeight (220.0f);
 }
 
 juce::Rectangle<float> SampleEditor::overviewArea() const
@@ -281,7 +526,7 @@ juce::Rectangle<float> SampleEditor::tunerArea() const
 
 juce::Rectangle<float> SampleEditor::referenceBox() const
 {
-    return tunerArea().removeFromBottom (30.0f).withSizeKeepingCentre (200.0f, 28.0f);
+    return tunerArea().reduced (16.0f, 12.0f).removeFromBottom (28.0f).removeFromRight (120.0f);
 }
 
 float SampleEditor::xOf (float fraction) const
@@ -350,7 +595,7 @@ void SampleEditor::resized()
     row1.removeFromLeft (6);
     silenceButton.setBounds (row1.removeFromLeft (juce::jmin (row1.getWidth(), 240)));
 
-    r.removeFromTop (34);
+    r.removeFromTop (30);
     auto row2 = r.removeFromTop (30);
     const auto third = (row2.getWidth() - 40) / 3;
     fadeIn.setBounds (row2.removeFromLeft (third));
@@ -359,7 +604,8 @@ void SampleEditor::resized()
     row2.removeFromLeft (20);
     volume.setBounds (row2);
 
-    auto row3 = r.removeFromBottom (40);
+    r.removeFromTop (14);
+    auto row3 = r.removeFromTop (40);
     playButton.setBounds (row3.removeFromRight (150));
     row3 = row3.withSizeKeepingCentre (row3.getWidth(), 34);
     for (int i = 0; i < 3; ++i)
@@ -369,6 +615,23 @@ void SampleEditor::resized()
     }
     row3.removeFromLeft (12);
     invertButton.setBounds (row3.removeFromLeft (44));
+
+    // Enveloppe de hauteur : courbe à gauche, réglages à droite.
+    r.removeFromTop (24);
+    envArea = r;
+    auto envBody = r.withTrimmedTop (22);
+    envCurve->setBounds (envBody.removeFromLeft (envBody.getWidth() - 320 - 24));
+    envBody.removeFromLeft (24);
+    const auto rowH = envBody.getHeight() / 5;
+    int k = 0;
+    for (auto* sl : { &envAmount, &envAttack, &envDecay, &envSustain, &envRelease })
+        sl->setBounds (envBody.getX(), envBody.getY() + rowH * k++ + rowH - 24, envBody.getWidth(), 20);
+
+    // Accordeur : transposition, Detune, bouton Accorder.
+    const auto tu = tunerArea().toNearestInt().reduced (16, 12);
+    transpose.setBounds (tu.getX(), tu.getY() + 214, tu.getWidth(), 20);
+    detune.setBounds (tu.getX(), tu.getY() + 262, tu.getWidth(), 20);
+    tuneButton.setBounds (tu.getX(), tu.getBottom() - 28, tu.getWidth() - 130, 28);
 }
 
 void SampleEditor::drawWave (juce::Graphics& g, juce::Rectangle<float> area, double from, double to, juce::Colour colour) const
@@ -566,7 +829,7 @@ void SampleEditor::paint (juce::Graphics& g)
 
         // Infos : durée jouée, fréquence, mode.
         {
-            auto info = juce::Rectangle<float> (w.getX(), w.getY() - 32.0f, w.getWidth(), 18.0f);
+            auto info = juce::Rectangle<float> (w.getX(), w.getY() - 22.0f, w.getWidth(), 16.0f);
             g.setFont (theme::mono (11.5f));
             g.setColour (theme::textDim);
             const auto played = (ed.end - ed.start) * lengthMs;
@@ -592,6 +855,19 @@ void SampleEditor::paint (juce::Graphics& g)
     sliderLabel (fadeOut, "FONDU DE SORTIE", ed.loop ? juce::String::fromUTF8 ("—") : formatMs (ed.fadeOut));
     sliderLabel (volume, "VOLUME", (ed.gain > 0.0f ? "+" : "") + juce::String (ed.gain, 1) + " dB");
 
+    // Enveloppe de hauteur.
+    {
+        const auto& pe = t->pitchEnv;
+        g.setFont (theme::label());
+        g.setColour (pe.isOn() ? theme::accent : theme::textDim);
+        g.drawText ("ENVELOPPE DE HAUTEUR", envArea.toFloat().removeFromTop (16.0f), juce::Justification::centredLeft);
+        sliderLabel (envAmount, juce::String::fromUTF8 ("QUANTITÉ"), (pe.amount > 0.0f ? "+" : "") + juce::String (juce::roundToInt (pe.amount)) + " demi-tons");
+        sliderLabel (envAttack, "ATTAQUE", formatMs (pe.attack));
+        sliderLabel (envDecay, "DECAY", formatMs (pe.decay));
+        sliderLabel (envSustain, "SUSTAIN", juce::String (juce::roundToInt (pe.sustain * 100.0f)) + " %");
+        sliderLabel (envRelease, "RELEASE", formatMs (pe.release));
+    }
+
     // Accordeur en arc.
     {
         const auto a = tunerArea();
@@ -601,8 +877,8 @@ void SampleEditor::paint (juce::Graphics& g)
         g.setColour (theme::textDim);
         g.drawText ("ACCORDEUR", a.reduced (16.0f, 10.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
 
-        const auto centre = juce::Point<float> (a.getCentreX(), a.getY() + 118.0f);
-        const auto radius = 82.0f, sweep = juce::MathConstants<float>::pi * 0.62f;
+        const auto centre = juce::Point<float> (a.getCentreX(), a.getY() + 112.0f);
+        const auto radius = 78.0f, sweep = juce::MathConstants<float>::pi * 0.62f;
         juce::Path arc;
         arc.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, -sweep, sweep, true);
         g.setColour (theme::text.withAlpha (0.14f));
@@ -618,7 +894,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.drawLine ({ p1, p2 }, cents == 0 ? 2.0f : 1.0f);
         }
 
-        const auto freq = pitchHz > 0.0 ? pitchHz * std::pow (2.0, (double) t->pitch / 12.0) : 0.0;
+        const auto freq = pitchHz > 0.0 ? pitchHz * std::pow (2.0, ((double) t->pitch + (double) t->detune * 0.01) / 12.0) : 0.0;
         if (freq > 0.0)
         {
             int note = 0;
@@ -641,13 +917,6 @@ void SampleEditor::paint (juce::Graphics& g)
             g.setColour (theme::text);
             g.drawText (juce::String (freq, 1) + " Hz   " + (cents >= 0.0 ? "+" : "") + juce::String (juce::roundToInt (cents)) + " cents",
                         juce::Rectangle<float> (a.getX(), centre.y + 16.0f, a.getWidth(), 18.0f), juce::Justification::centred);
-            if (std::abs (t->pitch) > 0.01f)
-            {
-                g.setFont (theme::body (11.0f));
-                g.setColour (theme::textFaint);
-                g.drawText ("hauteur de la piste comprise (" + juce::String (t->pitch, 1) + " demi-tons)",
-                            juce::Rectangle<float> (a.getX(), centre.y + 36.0f, a.getWidth(), 16.0f), juce::Justification::centred);
-            }
         }
         else
         {
@@ -657,12 +926,15 @@ void SampleEditor::paint (juce::Graphics& g)
                               juce::Rectangle<float> (a.getX(), centre.y - 40.0f, a.getWidth(), 50.0f).toNearestInt(), juce::Justification::centred, 2);
         }
 
+        sliderLabel (transpose, "TRANSPOSITION", (t->pitch > 0.0f ? "+" : "") + juce::String (t->pitch, std::abs (t->pitch - std::round (t->pitch)) > 0.01f ? 1 : 0) + " demi-tons");
+        sliderLabel (detune, "DETUNE", (t->detune > 0.0f ? "+" : "") + juce::String (juce::roundToInt (t->detune)) + " cents");
+
         const auto ref = referenceBox();
         g.setColour (theme::raised.withAlpha (hover == Marker::reference || dragging == Marker::reference ? 1.0f : 0.7f));
         g.fillRoundedRectangle (ref, 8.0f);
         g.setFont (theme::mono (12.0f));
         g.setColour (theme::text);
-        g.drawText ("La 4 = " + juce::String (kit.get().tuning, 1) + " Hz", ref, juce::Justification::centred);
+        g.drawText ("La = " + juce::String (kit.get().tuning, 1) + " Hz", ref, juce::Justification::centred);
     }
 }
 

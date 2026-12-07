@@ -7,17 +7,15 @@ using namespace layout;
 namespace
 {
     // Texte de la fenêtre « Quoi de neuf » : à réécrire à chaque version.
-    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.0";
+    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.1.1";
     const char* const whatsNewItems[] = {
-        "Nouveau look « Ambre » : fond gris chaud, accent ambre, bleu acier pour la sélection, couleurs de familles bien distinctes (« 808 et basse » devient « 808 »). Nouvelle police Inter, chiffres en JetBrains Mono.",
-        "Grooves : 13 types (Swing 16, Swing 8, Quintolet, Ivre, Trop lent…) avec dosage, import des grooves Ableton (.agr), et bouton « Grooves » pour voir lesquels sont utilisés et par quelles pistes.",
-        "Sous chaque pas : un point pour les roulements (glisser haut/bas : 1 à 4 coups) et un point pour la hauteur du pas (en demi-tons). Double-clic : remise à zéro.",
-        "Nouveau pattern = copie de A. Accentuation en 1/8, 1/4, 1/2 sur une rangée propre, avec un bouton ON/OFF à gauche.",
-        "Édition du son (clic sur la forme d'onde d'une piste) : marqueurs de début et de fin, boucle façon sampler, fondus, volume, Snap, silence du début, lecture à l'envers, stéréo/mono, phase, et un accordeur (La = 440 Hz réglable en glissant). Le fichier n'est jamais modifié.",
-        "Réglages de la piste : clic droit sur une piste → « Réglages de la piste… », tout au même endroit.",
-        "Échange à chaud : bouton à deux flèches sur chaque piste. Allumé, chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir).",
-        "Carte : sans zone vide (nuage régulier), flèches tournées vers les pistes, filtres plus simples (clic = seulement cette famille), sons seuls par défaut et filtre « Boucles », affichage allégé quand il y a énormément de sons (les points arrivent en zoomant), et la ligne de la piste en bas quand vous lui donnez un son.",
-        "Vers Ableton : glisser la poignée d'une piste = clip MIDI ; avec Alt (Option sur Mac) = le son, réglages compris, qui arrive dans un Simpler." };
+        "Muter : bouton à brin d'ADN sur chaque piste (ou clic droit → « Muter… »). Le plugin refait le son avec son synthé de batterie (la graine), puis crée 6 variantes autour. Intensité 1 à 10 : la même intensité donne la même différence entendue, kick, snare ou 808.",
+        "Dans Muter : « Garder » met la variante sur la piste (Ctrl/Cmd+Z pour revenir), « Muter encore » en fait la nouvelle graine, et l'historique des générations permet de revenir en arrière. Les sons créés vont dans le dossier « Sons créés » de Twinless.",
+        "ADN du son : chaque réglage de la variante (note, chute, saturation, knock, clic, bruit…) se règle à la main, la valeur de la graine est marquée (double-clic pour y revenir), et chaque réglage a son cadenas (aussi par groupe). Le glissement de hauteur est mesuré et reste fixe.",
+        "Muter le kit : 4 variantes du kit entier, chaque piste mute dans sa famille.",
+        "Édition du son : l'accordeur accorde vraiment (transposition en demi-tons + Detune en cents, bouton « Accorder sur la note »), et une enveloppe de hauteur façon sampler (quantité ±48 demi-tons, attaque, decay, sustain, release, courbe réglable à la souris).",
+        "Séquenceur : pan aléatoire par piste (Réglages de la piste), chaque coup part un peu à gauche ou à droite.",
+        "Carte : vue entière plus large, clic droit = seulement se déplacer (même sur un point), points ajoutés petit à petit en zoomant, et une option Globe 3D (interrupteur en haut à droite) qu'on fait tourner en glissant." };
 }
 
 //==============================================================================
@@ -406,6 +404,7 @@ Workspace::Workspace (PluginProcessor& p)
     column.onAssign = [this] (int track) { mapPage.assignToTrack (track); };
     mapPage.onAssigned = [this] (int track) { showDock (track); };
     column.onTrackSettings = [this] (int track) { openTrackSettings (track); };
+    column.onMutate = [this] (int track, bool wholeKit) { openMutation (track, wholeKit); };
     column.onHotSwap = [this] (int track)
     {
         mapPage.setHotSwapTrack (track);
@@ -535,12 +534,29 @@ void Workspace::openSampleEditor (int track)
     sampleEditor->grabKeyboardFocus();
 }
 
+void Workspace::openMutation (int track, bool wholeKit)
+{
+    if (! juce::isPositiveAndBelow (track, (int) kit.get().tracks.size()))
+        return;
+    mutation = std::make_unique<MutationWindow> (kit, processor.getEngine(), track);
+    mutation->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->mutation.reset(); safe->grabKeyboardFocus(); } }); };
+    addAndMakeVisible (*mutation);
+    mutation->setBounds (getLocalBounds());
+    mutation->grabKeyboardFocus();
+    if (wholeKit)
+        mutation->showWholeKit();
+}
+
 void Workspace::openTrackSettings (int track)
 {
     if (! juce::isPositiveAndBelow (track, (int) kit.get().tracks.size()))
         return;
     trackSettings = std::make_unique<TrackSettings> (kit, track);
     trackSettings->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->trackSettings.reset(); safe->grabKeyboardFocus(); } }); };
+    trackSettings->onMutate = [safe = juce::Component::SafePointer<Workspace> (this)] (int t)
+    {
+        juce::MessageManager::callAsync ([safe, t] { if (safe) { safe->trackSettings.reset(); safe->openMutation (t); } });
+    };
     trackSettings->onEditSound = [safe = juce::Component::SafePointer<Workspace> (this)] (int t)
     {
         juce::MessageManager::callAsync ([safe, t] { if (safe) { safe->trackSettings.reset(); safe->openSampleEditor (t); } });
@@ -655,6 +671,8 @@ void Workspace::resized()
         sampleEditor->setBounds (getLocalBounds());
     if (trackSettings != nullptr)
         trackSettings->setBounds (getLocalBounds());
+    if (mutation != nullptr)
+        mutation->setBounds (getLocalBounds());
 }
 
 void Workspace::paint (juce::Graphics& g)

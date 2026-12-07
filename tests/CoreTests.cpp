@@ -7,6 +7,7 @@
 #include "../src/core/SoundMap.h"
 #include "../src/core/Kit.h"
 #include "../src/core/SampleTools.h"
+#include "../src/core/DrumSynth.h"
 #include "../src/core/Library.h"
 #include "../src/SequencerEngine.h"
 #include "../src/SelfUpdate.h"
@@ -995,6 +996,97 @@ struct KitTests final : public juce::UnitTest
         base.deleteRecursively();
     }
 };
+
+
+// Mutation (3.1.1) : synthé de batterie, mesure d'un son, variantes calibrées à l'oreille.
+struct MutationTests final : public juce::UnitTest
+{
+    MutationTests() : juce::UnitTest ("Mutation", "dko") {}
+
+    void runTest() override
+    {
+        using namespace dko::synth;
+
+        beginTest ("ADN : sauvegarde et relecture");
+        {
+            auto d = Dna::defaults (Family::snare);
+            d.set (noiseFreq, 5123.0f);
+            Dna back;
+            expect (Dna::fromString (d.toString(), back));
+            expect (back.family == Family::snare);
+            expectWithinAbsoluteError (back.get (noiseFreq), 5123.0f, 0.5f);
+            expect (! Dna::fromString ("n'importe quoi", back));
+        }
+
+        beginTest ("Rendu : son non vide, sans depassement");
+        for (auto f : { Family::kick, Family::snare, Family::clap, Family::hat, Family::bass808, Family::tom, Family::perc })
+        {
+            const auto a = render (Dna::defaults (f));
+            expect (a.getNumSamples() > 1000);
+            expect (a.getMagnitude (0, a.getNumSamples()) <= 0.97f);
+            expect (a.getRMSLevel (0, 0, juce::jmin (a.getNumSamples(), 4000)) > 0.01f, familyName (f));
+        }
+
+        beginTest ("Mesure : la graine refaite garde la note d'une 808");
+        {
+            auto src = Dna::defaults (Family::bass808);
+            src.set (note, 62.0f);
+            src.set (drive, 0.6f);
+            const auto audio = render (src);
+            const auto seed = measure (audio, renderRate, Family::bass808);
+            expectWithinAbsoluteError (seed.get (note), 62.0f, 3.0f);
+            const auto before = distance (portrait (render (Dna::defaults (Family::bass808)), renderRate), portrait (audio, renderRate));
+            const auto after = distance (portrait (render (seed), renderRate), portrait (audio, renderRate));
+            expect (after < before, "la mesure rapproche le son cree de l'original");
+            logMessage ("808 : ecart avant " + juce::String (before, 2) + ", apres " + juce::String (after, 2));
+        }
+
+        beginTest ("Variantes : ecart entendu selon l'intensite, cadenas, reproductible");
+        for (auto f : { Family::bass808, Family::snare })
+        {
+            const auto seed = Dna::defaults (f);
+            const auto origin = portrait (render (seed), renderRate);
+            std::array<bool, numParams> locked {};
+            locked[(size_t) bodyDecay] = true;
+            float previous = 0.0f;
+            for (auto intensity : { 2, 5, 9 })
+            {
+                const auto vars = mutate (seed, intensity, 6, locked, 1);
+                expect ((int) vars.size() == 6);
+                float mean = 0.0f;
+                for (auto& v : vars)
+                {
+                    mean += distance (portrait (render (v), renderRate), origin) / 6.0f;
+                    expectEquals (v.get (bodyDecay), seed.get (bodyDecay));           // verrouille
+                    expectEquals (v.get (glide), seed.get (glide));                   // glissement fixe
+                    expectEquals (v.get (glideTime), seed.get (glideTime));
+                    if (f == Family::bass808)
+                        expectEquals (v.get (note), seed.get (note));                 // la note d'une 808 ne bouge pas
+                }
+                logMessage (familyName (f) + " intensite " + juce::String (intensity) + " : ecart moyen " + juce::String (mean, 2)
+                            + " (vise " + juce::String (targetDistance (intensity), 2) + ")");
+                expect (mean > previous, "l'ecart grandit avec l'intensite");
+                expect (std::abs (mean - targetDistance (intensity)) < targetDistance (intensity) * 0.45f, "ecart proche de la cible");
+                previous = mean;
+            }
+            const auto a = mutate (seed, 5, 3, locked, 7), b = mutate (seed, 5, 3, locked, 7);
+            for (size_t i = 0; i < a.size(); ++i)
+                expect (a[i].toString() == b[i].toString(), "mêmes variantes a la reouverture");
+        }
+
+        beginTest ("Enveloppe de hauteur");
+        {
+            dko::Track::PitchEnv pe;
+            pe.amount = 12.0f; pe.attack = 0.0f; pe.decay = 100.0f; pe.sustain = 0.25f; pe.release = 50.0f;
+            expectWithinAbsoluteError (pe.valueAt (0.0), 1.0f, 0.001f);
+            expectWithinAbsoluteError (pe.valueAt (0.5), 0.25f, 0.001f);
+            expectWithinAbsoluteError (pe.valueAt (0.5, 0.4), 0.0f, 0.001f);
+            expect (pe.valueAt (0.42, 0.4) < 0.25f && pe.valueAt (0.42, 0.4) > 0.0f);
+        }
+    }
+};
+
+static MutationTests mutationTests;
 
 static KitTests kitTests;
 static NameTests nameTests;

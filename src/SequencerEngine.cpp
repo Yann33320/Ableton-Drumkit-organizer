@@ -89,7 +89,10 @@ void SequencerEngine::start (Voice& v, const EngineSnapshot& s, int index, float
     else             { v.from = (1.0 - hi) * L; v.to = (1.0 - lo) * L; v.loopFrom = (1.0 - le) * L; v.loopTo = (1.0 - ls) * L; }
     v.loop = e.loop && (v.loopTo - v.loopFrom) > 2.0 * loopCrossfade;
     v.released = false;
-    v.ratio = std::pow (2.0, ((double) t.pitch + (double) tune) / 12.0) * data->rate / rate;
+    v.ratio = std::pow (2.0, ((double) t.pitch + (double) tune + (double) t.detune * 0.01) / 12.0) * data->rate / rate;
+    v.envRatio = 1.0;
+    v.releasedAge = -1;
+    v.panOffset = t.randomPan > 0.0f ? (random.nextFloat() * 2.0f - 1.0f) * t.randomPan : 0.0f;
     v.pos = v.from;
     v.age = 0;
     v.velocity = juce::jlimit (0.0f, 1.0f, velocity);
@@ -241,6 +244,7 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
     const auto exponent = 0.5 + (double) t.curve * 3.5;
     const auto fadeStep = 1.0f / (chokeFadeSeconds * (float) rate);
     const auto& ed = t.edit;
+    const auto& pe = t.pitchEnv;
     const auto fadeInSamples = (double) ed.fadeIn * 0.001 * rate;
     const auto editGain = juce::Decibels::decibelsToGain (ed.gain) * (ed.invert ? -1.0f : 1.0f);
 
@@ -250,7 +254,7 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
         while (e < numEvents && events[e].offset <= i)
         {
             const auto& ev = events[e++];
-            if (ev.release) v.released = true;
+            if (ev.release) { if (! v.released) v.releasedAge = v.age; v.released = true; }
             else            start (v, s, index, ev.velocity, ev.tune);
         }
 
@@ -336,7 +340,14 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
         L[i] = l * g;
         R[i] = r * g;
 
-        v.pos += v.ratio;
+        // Enveloppe de hauteur : recalculée tous les 16 échantillons (inaudible, et léger).
+        if (pe.isOn() && (v.age & 15) == 0)
+        {
+            const auto val = pe.valueAt ((double) v.age / rate, v.releasedAge >= 0 ? (double) v.releasedAge / rate : -1.0);
+            v.envRatio = std::exp2 ((double) pe.amount * (double) val / 12.0);
+        }
+
+        v.pos += v.ratio * v.envRatio;
         ++v.age;
     }
 
@@ -384,7 +395,7 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
         return;
 
     const auto gain = dko::Track::gainOf (t.level) * (1.0f - t.velSens * (1.0f - v.velocity));
-    const auto angle = (t.pan + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+    const auto angle = (juce::jlimit (-1.0f, 1.0f, t.pan + v.panOffset) + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
     const auto gl = gain * std::cos (angle) * juce::MathConstants<float>::sqrt2;
     const auto gr = gain * std::sin (angle) * juce::MathConstants<float>::sqrt2;
 

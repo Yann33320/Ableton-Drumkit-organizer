@@ -11,6 +11,7 @@
 #include "ui/CreateLibraryPanel.h"
 #include "ui/SampleEditor.h"
 #include "ui/TrackSettings.h"
+#include "ui/MutationWindow.h"
 
 class PluginProcessor;
 
@@ -39,6 +40,7 @@ public:
     void showWhatsNew();
     void openSampleEditor (int track);
     void openTrackSettings (int track);
+    void openMutation (int track, bool wholeKit = false);
     void showDock (int track);
     void hideDock();
 
@@ -82,6 +84,7 @@ private:
     std::unique_ptr<WhatsNew> whatsNew;
     std::unique_ptr<SampleEditor> sampleEditor;
     std::unique_ptr<TrackSettings> trackSettings;
+    std::unique_ptr<MutationWindow> mutation;
     std::unique_ptr<Dock> dock;                  // Carte : ligne du séquenceur de la piste qui vient de recevoir un son
     std::unique_ptr<juce::FileChooser> chooser;
 

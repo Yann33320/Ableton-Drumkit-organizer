@@ -75,6 +75,9 @@ private:
         float velocity = 1.0f, fade = 1.0f;
         bool active = false, fading = false, reversed = false, released = false;
         double ratio = 1.0;                       // pas de lecture (hauteur + fréquence du fichier)
+        double envRatio = 1.0;                    // multiplicateur de l'enveloppe de hauteur (recalculé tous les 16 éch.)
+        juce::int64 releasedAge = -1;             // âge au relâchement (enveloppe de hauteur)
+        float panOffset = 0.0f;                   // décalage tiré au hasard (pan aléatoire)
         double from = 0.0, to = 0.0;              // début et fin dans le tampon lu (après inversion)
         double loopFrom = 0.0, loopTo = 0.0;      // boucle (si loop)
         bool loop = false;
@@ -89,6 +92,7 @@ private:
                       const Outputs&, int at, int n) noexcept;
     void start (Voice&, const EngineSnapshot&, int index, float velocity, int tune) noexcept;
     bool wasRunning = false;
+    juce::Random random;
 
     double rate = 44100.0;
     juce::SpinLock lock;

@@ -141,6 +141,11 @@ juce::Rectangle<int> TrackColumn::swapBounds (int track) const
     return muteBounds (track).translated (-28, 0);
 }
 
+juce::Rectangle<int> TrackColumn::mutateBounds (int track) const
+{
+    return swapBounds (track).translated (-28, 0);
+}
+
 void TrackColumn::setHotSwapTrack (int t)
 {
     hotSwapTrack = t;
@@ -257,7 +262,7 @@ void TrackColumn::paint (juce::Graphics& g)
             g.drawText (dko::Kit::initials (t.name), pad, juce::Justification::centred);
 
             // Nom et son, centrés sur la pastille.
-            auto text = juce::Rectangle<int> (72, r.getCentreY() - 19, swapBounds (i).getX() - 78, 38);
+            auto text = juce::Rectangle<int> (72, r.getCentreY() - 19, mutateBounds (i).getX() - 78, 38);
             g.setFont (theme::bold (13.5f));
             g.setColour (theme::text);
             g.drawText (t.name, text.removeFromTop (19), juce::Justification::centredLeft, true);
@@ -282,6 +287,12 @@ void TrackColumn::paint (juce::Graphics& g)
                 g.setColour (on ? theme::accent : theme::raised.brighter (0.06f));
                 g.fillRoundedRectangle (sw, 5.0f);
                 theme::drawIcon (g, 23, sw.reduced (4.0f), on ? theme::onAccent : theme::textDim, 1.5f);
+
+                // Muter : brin d'ADN.
+                const auto mb = mutateBounds (i).toFloat();
+                g.setColour (theme::raised.brighter (0.06f));
+                g.fillRoundedRectangle (mb, 5.0f);
+                theme::drawIcon (g, 25, mb.reduced (4.0f), t.sample.isEmpty() ? theme::textFaint : theme::textDim, 1.4f);
             }
             drawToggle (muteBounds (i), "M", t.mute, theme::textDim.brighter (0.4f));
             drawToggle (soloBounds (i), "S", t.solo, theme::amber);
@@ -423,9 +434,11 @@ void TrackColumn::mouseMove (const juce::MouseEvent& e)
     const auto s = p.x >= columnWidth ? trackAt ({ 10, p.y }) : -1;
     const auto add = addButtonBounds().contains (p) && listArea().contains (p);
     const auto overSwap = t >= 0 && swapBounds (t).contains (p);
+    const auto overMutate = t >= 0 && mutateBounds (t).contains (p);
 
-    if (t != hoverTrack || s != hoverStrip || add != hoverAdd || overSwap != hoverSwap)
+    if (t != hoverTrack || s != hoverStrip || add != hoverAdd || overSwap != hoverSwap || overMutate != hoverMutate)
     {
+        hoverMutate = overMutate;
         hoverSwap = overSwap;
         hoverTrack = t;
         hoverStrip = s;
@@ -436,6 +449,8 @@ void TrackColumn::mouseMove (const juce::MouseEvent& e)
             tip = juce::String::fromUTF8 ("Glisser vers Ableton : la piste devient un clip MIDI · avec Alt (Option sur Mac) : le son arrive dans un Simpler");
         else if (s >= 0 && ! arrowColour.isTransparent())
             tip = juce::String::fromUTF8 ("Mettre le son choisi sur cette piste");
+        else if (overMutate)
+            tip = juce::String::fromUTF8 ("Muter : le plugin crée des variantes de ce son (graine et mutations)");
         else if (overSwap)
             tip = juce::String::fromUTF8 ("Échange à chaud : chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir)");
         else if (t >= 0)
@@ -492,6 +507,13 @@ void TrackColumn::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (mutateBounds (t).contains (p))
+    {
+        kit.selectTrack (t);
+        if (onMutate && kit.get().tracks[(size_t) t].sample.isNotEmpty())
+            onMutate (t, false);
+        return;
+    }
     if (swapBounds (t).contains (p))
     {
         kit.selectTrack (t);
@@ -571,7 +593,7 @@ void TrackColumn::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const auto p = e.getPosition();
     const auto t = p.x < columnWidth ? trackAt (p) : -1;
-    if (t >= 0 && ! muteBounds (t).contains (p) && ! soloBounds (t).contains (p) && ! swapBounds (t).contains (p) && ! padBounds (t).contains (p))
+    if (t >= 0 && ! muteBounds (t).contains (p) && ! soloBounds (t).contains (p) && ! swapBounds (t).contains (p) && ! mutateBounds (t).contains (p) && ! padBounds (t).contains (p))
         startRename (t);
 }
 
@@ -606,7 +628,7 @@ void TrackColumn::startRename (int track)
     ed.setText (kit.get().tracks[(size_t) track].name, false);
     ed.selectAll();
     const auto r = rowBounds (track);
-    ed.setBounds (68, r.getCentreY() - 20, swapBounds (track).getX() - 74, 24);
+    ed.setBounds (68, r.getCentreY() - 20, mutateBounds (track).getX() - 74, 24);
     ed.setIndents (4, 3);
 
     auto commit = [this, self = juce::Component::SafePointer<TrackColumn> (this)]
@@ -646,6 +668,8 @@ void TrackColumn::showTrackMenu (int track)
 
     menu.addSectionHeader (t.name);
     menu.addItem (7, juce::String::fromUTF8 ("Réglages de la piste…"));
+    menu.addItem (8, juce::String::fromUTF8 ("Muter…"), t.sample.isNotEmpty());
+    menu.addItem (9, juce::String::fromUTF8 ("Muter le kit…"));
     menu.addItem (1, "Renommer");
     menu.addItem (2, "Dupliquer");
     menu.addItem (3, juce::String::fromUTF8 ("Écouter"), t.sample.isNotEmpty());
@@ -666,6 +690,8 @@ void TrackColumn::showTrackMenu (int track)
 
         auto& kit = safe->kit;
         if (id == 7)      { if (safe->onTrackSettings) safe->onTrackSettings (track); }
+        else if (id == 8) { if (safe->onMutate) safe->onMutate (track, false); }
+        else if (id == 9) { if (safe->onMutate) safe->onMutate (track, true); }
         else if (id == 1) safe->startRename (track);
         else if (id == 2)
         {

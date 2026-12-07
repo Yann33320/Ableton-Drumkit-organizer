@@ -261,6 +261,31 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             p.addCentredArc (12, 12, 7.5f, 7.5f, 0.0f, 1.94f, 4.89f, true);
             p.startNewSubPath (9.0f, 21.2f); p.lineTo (5.4f, 19.6f); p.lineTo (6.4f, 15.6f);
             break;
+        case 25: // Muter : double brin (ADN)
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto phase = k == 0 ? 0.0f : juce::MathConstants<float>::pi;
+                for (int j = 0; j <= 16; ++j)
+                {
+                    const auto y = 3.0f + 18.0f * (float) j / 16.0f;
+                    const auto x = 12.0f + 6.0f * std::sin (phase + (float) j / 16.0f * juce::MathConstants<float>::twoPi);
+                    if (j == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                }
+            }
+            for (auto y : { 6.4f, 12.0f, 17.6f })
+            {
+                const auto w = 6.0f * std::abs (std::sin ((y - 3.0f) / 18.0f * juce::MathConstants<float>::twoPi));
+                if (w > 1.5f) { p.startNewSubPath (12.0f - w, y); p.lineTo (12.0f + w, y); }
+            }
+            break;
+        case 26: // Cadenas fermé
+        case 27: // Cadenas ouvert
+            p.addRoundedRectangle (5.0f, 11.0f, 14.0f, 10.0f, 2.0f);
+            p.startNewSubPath (8.0f, 11.0f);
+            p.lineTo (8.0f, 8.0f);
+            p.addCentredArc (12.0f, 8.0f, 4.0f, 4.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
+            if (icon == 26) p.lineTo (16.0f, 11.0f); else p.lineTo (16.0f, 6.5f);
+            break;
         default: // Actualiser : flèche circulaire
             p.addCentredArc (12, 12, 7, 7, 0.0f, 0.5f, juce::MathConstants<float>::twoPi - 0.3f, true);
             p.startNewSubPath (19.5f, 3.5f); p.lineTo (19.5f, 8.0f); p.lineTo (15.0f, 8.0f);

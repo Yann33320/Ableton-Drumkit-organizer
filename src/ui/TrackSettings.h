@@ -14,6 +14,7 @@ public:
 
     std::function<void()> onClose;
     std::function<void (int)> onEditSound;
+    std::function<void (int)> onMutate;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -41,7 +42,7 @@ private:
     juce::OwnedArray<Knob> knobs;
     juce::ComboBox output, note, choke, groove;
     juce::TextButton reverse { juce::String::fromUTF8 ("Lecture à l'envers") }, mute { "Muet" }, solo { "Solo" };
-    juce::TextButton editSound { juce::String::fromUTF8 ("Édition du son…") };
+    juce::TextButton editSound { juce::String::fromUTF8 ("Édition du son…") }, mutate { juce::String::fromUTF8 ("Muter…") };
     widgets::IconButton closeButton { 22 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackSettings)

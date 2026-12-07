@@ -23,6 +23,25 @@ struct Track
     float decay = 1.0f;            // 0..1, 1 = le son entier
     float curve = 0.5f;            // forme de la chute : 0 douce .. 1 sèche
     float pitch = 0.0f;            // demi-tons, -24..+24
+    float detune = 0.0f;           // centièmes de demi-ton, -50..+50 (accordeur)
+    float randomPan = 0.0f;        // 0..1 : chaque coup part au hasard autour du pan (comme « Ran>Pan »)
+
+    // Enveloppe de hauteur (comme la « Pitch Env » d'un sampler) : la hauteur part de
+    // +amount demi-tons et revient vers la note en suivant Attaque / Decay / Sustain / Release.
+    struct PitchEnv
+    {
+        float amount = 0.0f;       // demi-tons, -48..+48 (0 = désactivée)
+        float attack = 0.0f;       // ms, 0..2000 (montée de 0 à amount)
+        float decay = 120.0f;      // ms, 1..5000 (de amount jusqu'au palier)
+        float sustain = 0.0f;      // 0..1 (fraction de amount tenue)
+        float release = 50.0f;     // ms, 1..5000 (après la fin de la note)
+        bool isOn() const          { return std::abs (amount) > 0.001f; }
+        // Valeur (0..1, fraction de amount) à un instant, note tenue ou relâchée depuis relSec.
+        float valueAt (double seconds, double releasedAt = -1.0) const;
+    } pitchEnv;
+
+    // Son créé par la mutation : l'« ADN » (réglages du synthé de batterie), vide = sample normal.
+    juce::String dna;
     float tone = 0.0f;             // -1 sourd .. +1 brillant
     float filter = 0.0f;           // -1 passe-bas .. 0 neutre .. +1 passe-haut
     float velSens = 0.5f;          // 0 : vélocité ignorée .. 1 : pleine

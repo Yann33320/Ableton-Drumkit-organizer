@@ -112,15 +112,24 @@ MapPage::MapPage (AppState& s) : state (s)
     zoomOut.onClick = [this] { canvas.zoomBy (1.0f / 1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomFit.onClick = [this] { canvas.resetView(); };
 
-    density.setSliderStyle (juce::Slider::LinearVertical);
-    density.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-    density.setRange (0.05, 1.0, 0.01);
-    density.setValue (1.0, juce::dontSendNotification);
-    density.setTooltip (juce::String::fromUTF8 ("Densité des points : moins de points = carte plus fluide quand il y a énormément de sons "
-                                                "(le son choisi, ceux du kit, les favoris et la recherche restent toujours affichés)"));
-    density.setPopupDisplayEnabled (true, true, this);
-    density.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " % des points"; };
-    density.onValueChange = [this] { densityTouched = true; updateFilters(); };
+    for (auto* b : { &discButton, &globeButton })
+    {
+        theme::makeChip (*b);
+        b->setClickingTogglesState (false);
+        addAndMakeVisible (*b);
+    }
+    discButton.setTooltip ("Carte en disque");
+    globeButton.setTooltip ("Carte en globe 3D : glissez pour la faire tourner (clic droit ou dans le vide)");
+    discButton.setToggleState (true, juce::dontSendNotification);
+    const auto setGlobe = [this] (bool on)
+    {
+        canvas.setGlobe (on);
+        discButton.setToggleState (! on, juce::dontSendNotification);
+        globeButton.setToggleState (on, juce::dontSendNotification);
+    };
+    discButton.onClick = [setGlobe] { setGlobe (false); };
+    globeButton.onClick = [setGlobe] { setGlobe (true); };
+
 
 
     addAndMakeVisible (canvas);
@@ -128,7 +137,6 @@ MapPage::MapPage (AppState& s) : state (s)
     addAndMakeVisible (zoomIn);
     addAndMakeVisible (zoomOut);
     addAndMakeVisible (zoomFit);
-    addAndMakeVisible (density);
     addAndMakeVisible (simBar);
 
     state.addChangeListener (this);
@@ -312,15 +320,14 @@ void MapPage::updateFilters()
             loops[(size_t) i] = dko::Classifier::isLikelyLoop (results->sounds[(size_t) i]) ? 1 : 0;
     }
 
-    // Densité des points : par défaut, au plus ~6 000 points dessinés (fluide même sur un gros disque).
-    if (! densityTouched)
-        density.setValue (n > autoDensityLimit ? juce::jmax (0.05, (double) autoDensityLimit / n) : 1.0, juce::dontSendNotification);
-    const auto keep = (float) density.getValue();
+    // Sons toujours dessinés, même carte dézoomée : ceux du kit et les favoris.
     std::set<juce::String> inKit;
     if (kit != nullptr)
         for (auto& t : kit->get().tracks)
             if (t.sample.isNotEmpty())
                 inKit.insert (t.sample);
+    pinned.assign ((size_t) n, 0);
+    numVisible = 0;
 
     for (int i = 0; i < n; ++i)
     {
@@ -351,16 +358,9 @@ void MapPage::updateFilters()
             matches[(size_t) i] = all ? 1 : 0;
         }
 
-        // Densité (beaucoup de sons) : une partie des points seulement, toujours les mêmes ;
-        // le son choisi, ceux du kit, les favoris et les résultats de recherche restent affichés.
-        if (keep < 1.0f && i != selected && matches[(size_t) i] == 0
-            && inKit.count (results->sounds[(size_t) i].path) == 0 && ! state.isFavourite (results->sounds[(size_t) i].path))
-        {
-            const auto h = ((juce::uint32) i * 2654435761u) >> 16;
-            if ((float) (h & 0xffff) / 65536.0f >= keep)
-                continue;
-        }
-
+        if (inKit.count (results->sounds[(size_t) i].path) > 0 || state.isFavourite (results->sounds[(size_t) i].path))
+            pinned[(size_t) i] = 1;
+        ++numVisible;
         visible[(size_t) i] = 1;
     }
 
@@ -542,7 +542,13 @@ void MapPage::resized()
     zoomOut.setBounds (z.removeFromTop (38));
     z.removeFromTop (7);
     zoomFit.setBounds (z.removeFromTop (38));
-    density.setBounds (zoomFit.getX() + 9, zoomFit.getBottom() + 26, 20, 90);
+
+    // Interrupteur Disque / Globe : tout petit, en haut à droite, dans le cadre de la carte.
+    auto sw = juce::Rectangle<int> (canvas.getRight() - 12 - 116, canvas.getY() + 12, 116, 22);
+    discButton.setBounds (sw.removeFromLeft (58));
+    globeButton.setBounds (sw);
+    discButton.toFront (false);
+    globeButton.toFront (false);
 
     // Similarité : en bas de la carte, séparée du zoom.
     simBar.setBounds (canvas.getBounds().reduced (20, 16).removeFromBottom (54).withTrimmedRight (52));
@@ -555,17 +561,6 @@ void MapPage::resized()
     s.removeFromTop (14);
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
-}
-
-void MapPage::paintOverChildren (juce::Graphics& g)
-{
-    // Libellé de la glissière de densité (posée sur la carte, sous le zoom).
-    if (density.isVisible())
-    {
-        g.setFont (theme::label (9.5f));
-        g.setColour (theme::textDim);
-        g.drawText (juce::String::fromUTF8 ("POINTS"), density.getBounds().translated (0, density.getHeight() + 4).withHeight (14).expanded (16, 0), juce::Justification::centred);
-    }
 }
 
 void MapPage::paint (juce::Graphics& g)
@@ -626,16 +621,71 @@ void MapPage::paint (juce::Graphics& g)
 //==============================================================================
 // La carte
 
+float MapPage::Canvas::globeRadius() const
+{
+    return (float) juce::jmin (getWidth(), getHeight()) * baseScale * 0.5f * zoom;
+}
+
+MapPage::Canvas::Vec3 MapPage::Canvas::toSphere (juce::Point<float> p) const
+{
+    // Projection azimutale à aires égales (Lambert), à l'envers : le centre du disque est
+    // devant, son bord à l'arrière du globe. Densité régulière, voisins gardés.
+    const auto dx = (p.x - 0.5f) / discRadius, dy = (p.y - 0.5f) / discRadius;
+    const auto r = juce::jmin (1.0f, std::sqrt (dx * dx + dy * dy));
+    if (r < 1.0e-6f)
+        return { 0.0f, 0.0f, 1.0f };
+    const auto c = 2.0f * std::asin (r);
+    const auto s = std::sin (c) / juce::jmax (1.0e-6f, std::sqrt (dx * dx + dy * dy));
+    return { dx * s, dy * s, std::cos (c) };
+}
+
+MapPage::Canvas::Vec3 MapPage::Canvas::rotated (Vec3 v) const
+{
+    const auto ca = std::cos (yaw), sa = std::sin (yaw), cb = std::cos (pitch), sb = std::sin (pitch);
+    const auto x1 = v.x * ca + v.z * sa, z1 = -v.x * sa + v.z * ca;
+    return { x1, v.y * cb - z1 * sb, v.y * sb + z1 * cb };
+}
+
+float MapPage::Canvas::depthOf (juce::Point<float> p) const
+{
+    return globe ? rotated (toSphere (p)).z : 1.0f;
+}
+
+bool MapPage::Canvas::isFront (int sound) const
+{
+    if (! globe || owner.map == nullptr || ! juce::isPositiveAndBelow (sound, (int) owner.map->points.size()))
+        return true;
+    const auto& pt = owner.map->points[(size_t) sound];
+    return depthOf ({ pt.x, pt.y }) > 0.0f;
+}
+
+void MapPage::Canvas::setGlobe (bool on)
+{
+    if (on == globe)
+        return;
+    globe = on;
+    zoom = 1.0f;
+    centre = { 0.5f, 0.5f };
+    yaw = pitch = 0.0f;
+    invalidate();
+}
+
 juce::Point<float> MapPage::Canvas::toScreen (juce::Point<float> p) const
 {
-    const auto side = (float) juce::jmin (getWidth(), getHeight());
+    if (globe)
+    {
+        const auto v = rotated (toSphere (p));
+        const auto R = globeRadius();
+        return { getWidth() * 0.5f + v.x * R, getHeight() * 0.5f + v.y * R };
+    }
+    const auto side = (float) juce::jmin (getWidth(), getHeight()) * baseScale;
     return { getWidth() * 0.5f + (p.x - centre.x) * side * zoom,
              getHeight() * 0.5f + (p.y - centre.y) * side * zoom };
 }
 
 juce::Point<float> MapPage::Canvas::toMap (juce::Point<float> s) const
 {
-    const auto side = juce::jmax (1.0f, (float) juce::jmin (getWidth(), getHeight()));
+    const auto side = juce::jmax (1.0f, (float) juce::jmin (getWidth(), getHeight()) * baseScale);
     return { centre.x + (s.x - getWidth() * 0.5f) / (side * zoom),
              centre.y + (s.y - getHeight() * 0.5f) / (side * zoom) };
 }
@@ -644,20 +694,34 @@ float MapPage::Canvas::dotRadius() const
 {
     // Petits points quand la carte est pleine, plus gros quand on zoome ou qu'il y a peu de sons.
     const auto n = owner.map != nullptr ? (float) owner.map->points.size() : 1.0f;
-    const auto side = (float) juce::jmin (getWidth(), getHeight());
+    const auto side = (float) juce::jmin (getWidth(), getHeight()) * baseScale * (globe ? 1.4f : 1.0f);
     const auto spacing = side * zoom / std::sqrt (juce::jmax (1.0f, n));
-    return juce::jlimit (1.6f, 6.0f, spacing * 0.22f);
+    return juce::jlimit (1.4f, 6.0f, spacing * 0.22f);
 }
 
 void MapPage::Canvas::centreOn (juce::Point<float> p, float newZoom)
 {
     zoom = juce::jlimit (1.0f, maxZoom, juce::jmax (zoom, newZoom));
     centre = p;
+    if (globe)
+    {
+        // Le globe tourne pour amener le son devant.
+        const auto v = toSphere (p);
+        yaw = std::atan2 (-v.x, v.z);
+        pitch = std::atan2 (v.y, std::sqrt (v.x * v.x + v.z * v.z));
+        zoom = juce::jmin (zoom, 3.0f);
+    }
     invalidate();
 }
 
 void MapPage::Canvas::zoomBy (float factor, juce::Point<float> around)
 {
+    if (globe)
+    {
+        zoom = juce::jlimit (1.0f, 6.0f, zoom * factor);
+        invalidate();
+        return;
+    }
     const auto before = toMap (around);
     zoom = juce::jlimit (1.0f, maxZoom, zoom * factor);
     const auto after = toMap (around);
@@ -681,7 +745,7 @@ int MapPage::Canvas::soundAt (juce::Point<float> screen) const
 
     for (int i = 0; i < (int) pts.size(); ++i)
     {
-        if (! owner.isVisibleSound (i))
+        if (lodFade (i) <= 0.0f || ! isFront (i))
             continue;
 
         const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
@@ -697,8 +761,23 @@ int MapPage::Canvas::soundAt (juce::Point<float> screen) const
     return found;
 }
 
+float MapPage::Canvas::lodFade (int i) const
+{
+    // Niveau de détail : carte entière = au plus ~pointBudget points ; en zoomant, les points
+    // manquants apparaissent peu à peu (toujours les mêmes, dans un ordre fixe), en fondu.
+    if (! owner.isVisibleSound (i))
+        return 0.0f;
+    if (lodKeep >= 1.0f || i == owner.selected || owner.pinned[(size_t) i] != 0
+        || (owner.searching && owner.matches[(size_t) i] != 0))
+        return 1.0f;
+    const auto rank = (float) ((((juce::uint32) i * 2654435761u) >> 16) & 0xffff) / 65536.0f;
+    return juce::jlimit (0.0f, 1.0f, (lodKeep - rank) / (0.3f * lodKeep));
+}
+
 void MapPage::Canvas::rebuildCache()
 {
+    lodKeep = owner.numVisible > 0 ? (float) pointBudget * zoom * zoom / (float) owner.numVisible : 1.0f;
+
     const auto scale = juce::jmax (1.0f, (float) juce::Component::getApproximateScaleFactorForComponent (this));
     const auto w = juce::jmax (1, juce::roundToInt (getWidth() * scale)), h = juce::jmax (1, juce::roundToInt (getHeight() * scale));
 
@@ -716,15 +795,44 @@ void MapPage::Canvas::rebuildCache()
     g.addTransform (juce::AffineTransform::scale (scale));
 
     const auto& pts = owner.map->points;
+    if (discOf != owner.map.get())
+    {
+        // Rayon réel du nuage, pour poser tout le disque sur le globe.
+        discOf = owner.map.get();
+        auto maxR = 0.0f;
+        for (auto& pt : pts)
+            if (pt.placed)
+                maxR = juce::jmax (maxR, juce::Point<float> (pt.x, pt.y).getDistanceFrom ({ 0.5f, 0.5f }));
+        discRadius = juce::jmax (0.05f, maxR * 1.001f);
+    }
     const auto r = dotRadius();
     const auto bounds = getLocalBounds().toFloat().expanded (r * 3.0f);
-    const auto glow = pts.size() < 6000;
+
+    // Globe : l'arrière d'abord, très pâle (non cliquable), puis le contour de la sphère.
+    if (globe)
+    {
+        const auto R = globeRadius();
+        const auto c = getLocalBounds().toFloat().getCentre();
+        g.setColour (theme::text.withAlpha (0.025f));
+        g.fillEllipse (juce::Rectangle<float> (R * 2.0f, R * 2.0f).withCentre (c));
+        for (int i = 0; i < (int) pts.size(); ++i)
+        {
+            if (! pts[(size_t) i].placed || lodFade (i) <= 0.0f || isFront (i))
+                continue;
+            const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
+            g.setColour (owner.colourOf (i).withAlpha (0.07f));
+            g.fillEllipse (p.x - r * 0.6f, p.y - r * 0.6f, r * 1.2f, r * 1.2f);
+        }
+        g.setColour (theme::text.withAlpha (0.08f));
+        g.drawEllipse (juce::Rectangle<float> (R * 2.0f, R * 2.0f).withCentre (c), 1.0f);
+    }
+    const auto glow = juce::jmin ((float) owner.numVisible, lodKeep * (float) owner.numVisible) < 6000.0f;
 
     // 1. Sons masqués par les filtres : à peine visibles, pour garder la forme de la carte.
     g.setColour (theme::textDim.withAlpha (0.08f));
     for (int i = 0; i < (int) pts.size(); ++i)
     {
-        if (! pts[(size_t) i].placed || owner.isVisibleSound (i))
+        if (! pts[(size_t) i].placed || owner.isVisibleSound (i) || ! isFront (i))
             continue;
         const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
         if (bounds.contains (p))
@@ -753,12 +861,13 @@ void MapPage::Canvas::rebuildCache()
         const auto haze = juce::jmax (14.0f, r * 9.0f);
         for (int i = 0; i < (int) pts.size(); ++i)
         {
-            if (! owner.isVisibleSound (i))
+            const auto fade = lodFade (i);
+            if (fade <= 0.0f || ! isFront (i))
                 continue;
             const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
             if (! bounds.expanded (haze).contains (p))
                 continue;
-            g.setColour (owner.colourOf (i).withAlpha (0.022f));
+            g.setColour (owner.colourOf (i).withAlpha (0.022f * fade));
             g.fillEllipse (p.x - haze, p.y - haze, haze * 2.0f, haze * 2.0f);
         }
     }
@@ -767,7 +876,8 @@ void MapPage::Canvas::rebuildCache()
     {
         for (int i = 0; i < (int) pts.size(); ++i)
         {
-            if (! owner.isVisibleSound (i))
+            const auto fade = lodFade (i);
+            if (fade <= 0.0f || ! isFront (i))
                 continue;
 
             const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
@@ -775,7 +885,7 @@ void MapPage::Canvas::rebuildCache()
                 continue;
 
             const auto dimmed = owner.searching && ! owner.matches[(size_t) i];
-            const auto c = owner.colourOf (i);
+            const auto c = owner.colourOf (i).withMultipliedAlpha (fade);
 
             if (pass == 0)
             {
@@ -839,6 +949,8 @@ void MapPage::Canvas::paint (juce::Graphics& g)
 
     for (auto& [category, padCentre] : pads)
     {
+        if (depthOf (padCentre) <= 0.0f)
+            continue;
         if (tracksOnMap)
         {
             const auto p = toScreen (padCentre);
@@ -999,7 +1111,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         for (auto& t : owner.kit->get().tracks)
         {
             const auto it = owner.indexOfPath.find (t.sample);
-            if (it == owner.indexOfPath.end() || ! pts[(size_t) it->second].placed)
+            if (it == owner.indexOfPath.end() || ! pts[(size_t) it->second].placed || ! isFront (it->second))
                 continue;
             const auto p = pointOf (it->second);
             if (! area.reduced (4.0f).contains (p))
@@ -1048,8 +1160,12 @@ void MapPage::Canvas::mouseExit (const juce::MouseEvent&)
 
 void MapPage::Canvas::mouseDown (const juce::MouseEvent& e)
 {
-    downSound = soundAt (e.position);
+    // Clic droit : navigation seulement (déplacer la carte ou tourner le globe), les points sont ignorés.
+    navigating = e.mods.isPopupMenu();
+    downSound = navigating ? -1 : soundAt (e.position);
     dragStartCentre = centre;
+    dragYaw = yaw;
+    dragPitch = pitch;
     dragging = draggedOut = false;
 }
 
@@ -1068,7 +1184,15 @@ void MapPage::Canvas::mouseDrag (const juce::MouseEvent& e)
 
     dragging = true;
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-    const auto side = juce::jmax (1.0f, (float) juce::jmin (getWidth(), getHeight()));
+    if (globe)
+    {
+        const auto k = 1.0f / juce::jmax (1.0f, globeRadius());
+        yaw = dragYaw + (float) e.getDistanceFromDragStartX() * k;
+        pitch = juce::jlimit (-1.45f, 1.45f, dragPitch - (float) e.getDistanceFromDragStartY() * k);
+        invalidate();
+        return;
+    }
+    const auto side = juce::jmax (1.0f, (float) juce::jmin (getWidth(), getHeight()) * baseScale);
     centre = dragStartCentre - e.getOffsetFromDragStart().toFloat() / (side * zoom);
     invalidate();
 }
@@ -1078,10 +1202,10 @@ void MapPage::Canvas::mouseUp (const juce::MouseEvent& e)
     if (dragging)
         setMouseCursor (juce::MouseCursor::NormalCursor);
 
-    if (! dragging && ! draggedOut && downSound >= 0 && e.getDistanceFromDragStart() < 5)
+    if (! navigating && ! dragging && ! draggedOut && downSound >= 0 && e.getDistanceFromDragStart() < 5)
         owner.select (downSound, true);
 
-    dragging = draggedOut = false;
+    dragging = draggedOut = navigating = false;
     downSound = -1;
 }
 

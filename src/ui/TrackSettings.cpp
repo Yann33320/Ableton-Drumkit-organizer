@@ -2,7 +2,7 @@
 
 namespace
 {
-    constexpr int cardWidth = 760, cardHeight = 600;
+    constexpr int cardWidth = 760, cardHeight = 660;
 
     juce::String signedText (float v, int decimals, const char* unit)
     {
@@ -40,8 +40,12 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
          [] (float v) { return juce::String (juce::Decibels::gainToDecibels (dko::Track::gainOf (v), -60.0f), 1) + " dB"; }, 0.0, 1.0, 60.0 / 66.0);
     add ("PANORAMIQUE", [] (const dko::Track& t) { return t.pan; }, [] (dko::Track& t, float v) { t.pan = v; },
          [] (float v) { return std::abs (v) < 0.01f ? juce::String ("Centre") : (v < 0.0f ? "G " : "D ") + juce::String (juce::roundToInt (std::abs (v) * 100.0f)); }, -1.0, 1.0, 0.0);
+    add ("PAN ALÉATOIRE", [] (const dko::Track& t) { return t.randomPan; }, [] (dko::Track& t, float v) { t.randomPan = v; },
+         [] (float v) { return v < 0.005f ? juce::String ("Aucun") : percent (v); }, 0.0, 1.0, 0.0);
     add ("HAUTEUR", [] (const dko::Track& t) { return t.pitch; }, [] (dko::Track& t, float v) { t.pitch = std::round (v * 10.0f) / 10.0f; },
          [] (float v) { return signedText (v, 1, " demi-tons"); }, -24.0, 24.0, 0.0);
+    add ("DETUNE", [] (const dko::Track& t) { return t.detune; }, [] (dko::Track& t, float v) { t.detune = std::round (v); },
+         [] (float v) { return signedText (std::round (v), 0, " cents"); }, -50.0, 50.0, 0.0);
     add ("ATTAQUE", [] (const dko::Track& t) { return t.attack; }, [] (dko::Track& t, float v) { t.attack = v; },
          [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " ms"; }, 0.0, 1.0, 0.0);
     add ("CHUTE", [] (const dko::Track& t) { return t.decay; }, [] (dko::Track& t, float v) { t.decay = v; },
@@ -100,6 +104,10 @@ TrackSettings::TrackSettings (KitModel& k, int track) : kit (k), index (track)
     theme::makePrimary (editSound);
     editSound.onClick = [this] { if (onEditSound) onEditSound (index); };
     addAndMakeVisible (editSound);
+    theme::makeChip (mutate);
+    mutate.setTooltip (juce::String::fromUTF8 ("Crée des variantes de ce son (graine et mutations)"));
+    mutate.onClick = [this] { if (onMutate) onMutate (index); };
+    addAndMakeVisible (mutate);
 
     closeButton.setTooltip (juce::String::fromUTF8 ("Fermer (Échap)"));
     closeButton.onClick = [this] { if (onClose) onClose(); };
@@ -151,6 +159,7 @@ void TrackSettings::sync()
     mute.setToggleState (t.mute, juce::dontSendNotification);
     solo.setToggleState (t.solo, juce::dontSendNotification);
     editSound.setEnabled (t.sample.isNotEmpty());
+    mutate.setEnabled (t.sample.isNotEmpty());
     repaint();
 }
 
@@ -185,6 +194,8 @@ void TrackSettings::resized()
 
     auto last = c.reduced (32, 0).withTop (c.getBottom() - 70).withHeight (40);
     editSound.setBounds (last.removeFromRight (180));
+    last.removeFromRight (8);
+    mutate.setBounds (last.removeFromRight (100));
     reverse.setBounds (last.removeFromLeft (170));
     last.removeFromLeft (8);
     mute.setBounds (last.removeFromLeft (70));

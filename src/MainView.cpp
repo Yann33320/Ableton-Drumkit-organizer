@@ -7,15 +7,10 @@ using namespace layout;
 namespace
 {
     // Texte de la fenêtre « Quoi de neuf » : à réécrire à chaque version.
-    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.1.1";
+    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.1.2";
     const char* const whatsNewItems[] = {
-        "Muter : bouton à brin d'ADN sur chaque piste (ou clic droit → « Muter… »). Le plugin refait le son avec son synthé de batterie (la graine), puis crée 6 variantes autour. Intensité 1 à 10 : la même intensité donne la même différence entendue, kick, snare ou 808.",
-        "Dans Muter : « Garder » met la variante sur la piste (Ctrl/Cmd+Z pour revenir), « Muter encore » en fait la nouvelle graine, et l'historique des générations permet de revenir en arrière. Les sons créés vont dans le dossier « Sons créés » de Twinless.",
-        "ADN du son : chaque réglage de la variante (note, chute, saturation, knock, clic, bruit…) se règle à la main, la valeur de la graine est marquée (double-clic pour y revenir), et chaque réglage a son cadenas (aussi par groupe). Le glissement de hauteur est mesuré et reste fixe.",
-        "Muter le kit : 4 variantes du kit entier, chaque piste mute dans sa famille.",
-        "Édition du son : l'accordeur accorde vraiment (transposition en demi-tons + Detune en cents, bouton « Accorder sur la note »), et une enveloppe de hauteur façon sampler (quantité ±48 demi-tons, attaque, decay, sustain, release, courbe réglable à la souris).",
-        "Séquenceur : pan aléatoire par piste (Réglages de la piste), chaque coup part un peu à gauche ou à droite.",
-        "Carte : vue entière plus large, clic droit = seulement se déplacer (même sur un point), points ajoutés petit à petit en zoomant, et une option Globe 3D (interrupteur en haut à droite) qu'on fait tourner en glissant." };
+        "Espace = Play / Stop, le même partout : dans toutes les fenêtres du plugin, et avec Ableton. Synchro Ableton allumée : Espace lance et arrête Ableton, et le plugin suit (une seule lecture). Synchro éteinte ou version autonome : Espace lance et arrête le plugin.",
+        "Les boutons ne « volent » plus la touche Espace après un clic, et quand Ableton s'arrête, le plugin s'arrête aussi." };
 }
 
 //==============================================================================
@@ -432,6 +427,7 @@ Workspace::Workspace (PluginProcessor& p)
     kit.addChangeListener (this);
     state.addChangeListener (this);
     state.windowOpened();
+    releaseKeyboard (*this);
 
     showTab (Tab::map);
 
@@ -530,6 +526,7 @@ void Workspace::openSampleEditor (int track)
     sampleEditor = std::make_unique<SampleEditor> (kit, processor.getEngine(), state, track);
     sampleEditor->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->sampleEditor.reset(); safe->grabKeyboardFocus(); } }); };
     addAndMakeVisible (*sampleEditor);
+    releaseKeyboard (*sampleEditor);
     sampleEditor->setBounds (getLocalBounds());
     sampleEditor->grabKeyboardFocus();
 }
@@ -541,6 +538,7 @@ void Workspace::openMutation (int track, bool wholeKit)
     mutation = std::make_unique<MutationWindow> (kit, processor.getEngine(), track);
     mutation->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->mutation.reset(); safe->grabKeyboardFocus(); } }); };
     addAndMakeVisible (*mutation);
+    releaseKeyboard (*mutation);
     mutation->setBounds (getLocalBounds());
     mutation->grabKeyboardFocus();
     if (wholeKit)
@@ -562,6 +560,7 @@ void Workspace::openTrackSettings (int track)
         juce::MessageManager::callAsync ([safe, t] { if (safe) { safe->trackSettings.reset(); safe->openSampleEditor (t); } });
     };
     addAndMakeVisible (*trackSettings);
+    releaseKeyboard (*trackSettings);
     trackSettings->setBounds (getLocalBounds());
     trackSettings->grabKeyboardFocus();
 }
@@ -609,8 +608,20 @@ void Workspace::timerCallback()
 
 void Workspace::togglePlay()
 {
+    // Une seule lecture : si quelque chose joue (lecture interne ou Ableton suivi), Stop ; sinon Play.
     auto& engine = processor.getEngine();
-    engine.setInternalPlaying (! engine.isInternalPlaying());
+    engine.setInternalPlaying (! engine.isRunning());
+}
+
+// Boutons, glissières, menus : ne gardent jamais le clavier (sinon Espace les « clique »
+// au lieu de lancer ou d'arrêter la lecture). Les champs de texte gardent le clavier.
+void Workspace::releaseKeyboard (juce::Component& c)
+{
+    if (dynamic_cast<juce::TextEditor*> (&c) == nullptr && &c != this)
+        c.setWantsKeyboardFocus (dynamic_cast<SampleEditor*> (&c) != nullptr || dynamic_cast<MutationWindow*> (&c) != nullptr
+                                 || dynamic_cast<TrackSettings*> (&c) != nullptr);
+    for (auto* child : c.getChildren())
+        releaseKeyboard (*child);
 }
 
 //==============================================================================
@@ -757,10 +768,19 @@ bool Workspace::keyPressed (const juce::KeyPress& key)
         return false;
     }
 
+    // Espace = Play / Stop, le même partout (3.1.2). Dans Ableton avec la synchro : la touche est
+    // laissée à Ableton (une seule lecture, celle d'Ableton, que le plugin suit).
+    if (code == juce::KeyPress::spaceKey)
+    {
+        if (! juce::JUCEApplicationBase::isStandaloneApp() && kit.get().sync)
+            return false;
+        togglePlay();
+        return true;
+    }
+
     if (libraryOpen)
         return false;
 
-    if (code == juce::KeyPress::spaceKey)  { togglePlay(); return true; }
     if (code == juce::KeyPress::tabKey)    { showTab (tab == Tab::map ? Tab::sequencer : Tab::map); return true; }
 
     if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)

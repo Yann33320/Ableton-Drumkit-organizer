@@ -59,6 +59,7 @@ private:
     void loadKit();
     void renameKit();
     void togglePlay();
+    void releaseKeyboard (juce::Component&);
     void copyPattern();
     void pastePattern();
 

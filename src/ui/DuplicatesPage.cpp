@@ -751,11 +751,7 @@ void DuplicatesPage::selectedRowsChanged (int row)
 
 bool DuplicatesPage::keyPressed (const juce::KeyPress& key)
 {
-    if (key == juce::KeyPress::spaceKey)
-    {
-        comparator.togglePlayback();
-        return true;
-    }
+
 
     if (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey)
     {

@@ -942,7 +942,6 @@ bool MutationWindow::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::escapeKey)          { close (false); return true; }
     if (key == juce::KeyPress::returnKey)          { if (keep.isEnabled()) close (true); return true; }
-    if (key == juce::KeyPress::spaceKey)           { engine.trigger (index, 1.0f); return true; }
     const auto c = key.getTextCharacter();
     if (c >= '1' && c <= '6' && ! busy)
     {

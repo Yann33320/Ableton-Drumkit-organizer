@@ -1085,10 +1085,6 @@ bool SampleEditor::keyPressed (const juce::KeyPress& key)
         if (onClose) onClose();
         return true;
     }
-    if (key == juce::KeyPress::spaceKey)
-    {
-        engine.trigger (index, 1.0f);
-        return true;
-    }
+
     return false;
 }

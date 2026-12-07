@@ -17,7 +17,6 @@ public:
     ~MapPage() override;
 
     void paint (juce::Graphics&) override;
-    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
     void visibilityChanged() override;
 
@@ -63,6 +62,8 @@ private:
         juce::Point<float> toMap (juce::Point<float>) const;
         float dotRadius() const;
         int soundAt (juce::Point<float> screen) const;
+        float lodFade (int sound) const;                         // 0 = pas dessiné à ce zoom, 1 = dessiné
+        static constexpr int pointBudget = 4000;                 // points dessinés au plus, carte entière
 
     private:
         void rebuildCache();
@@ -73,6 +74,7 @@ private:
         juce::Point<float> centre { 0.5f, 0.5f };
         juce::Image cache;
         bool cacheValid = false;
+        float lodKeep = 1.0f;
         std::vector<std::pair<int, juce::Point<float>>> pads;   // « pads » nommés : centre de chaque catégorie (coordonnées carte)
 
         juce::Point<float> dragStartCentre;
@@ -181,9 +183,8 @@ private:
     juce::ToggleButton onlyLibrary { juce::String::fromUTF8 ("Bibliothèque propre seulement") };
     juce::TextButton playButton { juce::String::fromUTF8 ("Écouter") };
     widgets::IconButton zoomIn { 14 }, zoomOut { 19 }, zoomFit { 18 };
-    juce::Slider density;                          // part des points affichés (comme les grosses banques de sons)
-    bool densityTouched = false;
-    static constexpr int autoDensityLimit = 6000;
+    std::vector<juce::uint8> pinned;               // par son : toujours dessiné (kit, favori)
+    int numVisible = 0;                            // sons qui passent les filtres
     juce::TextButton toTrackButton { juce::String::fromUTF8 ("→  Piste") };
     juce::TextButton favouritesChip { juce::String::fromUTF8 ("♥  Favoris") };
     juce::TextButton loopsChip { juce::String::fromUTF8 ("Boucles") };

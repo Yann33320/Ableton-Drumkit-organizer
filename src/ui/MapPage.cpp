@@ -112,15 +112,6 @@ MapPage::MapPage (AppState& s) : state (s)
     zoomOut.onClick = [this] { canvas.zoomBy (1.0f / 1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomFit.onClick = [this] { canvas.resetView(); };
 
-    density.setSliderStyle (juce::Slider::LinearVertical);
-    density.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-    density.setRange (0.05, 1.0, 0.01);
-    density.setValue (1.0, juce::dontSendNotification);
-    density.setTooltip (juce::String::fromUTF8 ("Densité des points : moins de points = carte plus fluide quand il y a énormément de sons "
-                                                "(le son choisi, ceux du kit, les favoris et la recherche restent toujours affichés)"));
-    density.setPopupDisplayEnabled (true, true, this);
-    density.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v * 100.0)) + " % des points"; };
-    density.onValueChange = [this] { densityTouched = true; updateFilters(); };
 
 
     addAndMakeVisible (canvas);
@@ -128,7 +119,6 @@ MapPage::MapPage (AppState& s) : state (s)
     addAndMakeVisible (zoomIn);
     addAndMakeVisible (zoomOut);
     addAndMakeVisible (zoomFit);
-    addAndMakeVisible (density);
     addAndMakeVisible (simBar);
 
     state.addChangeListener (this);
@@ -312,15 +302,14 @@ void MapPage::updateFilters()
             loops[(size_t) i] = dko::Classifier::isLikelyLoop (results->sounds[(size_t) i]) ? 1 : 0;
     }
 
-    // Densité des points : par défaut, au plus ~6 000 points dessinés (fluide même sur un gros disque).
-    if (! densityTouched)
-        density.setValue (n > autoDensityLimit ? juce::jmax (0.05, (double) autoDensityLimit / n) : 1.0, juce::dontSendNotification);
-    const auto keep = (float) density.getValue();
+    // Sons toujours dessinés, même carte dézoomée : ceux du kit et les favoris.
     std::set<juce::String> inKit;
     if (kit != nullptr)
         for (auto& t : kit->get().tracks)
             if (t.sample.isNotEmpty())
                 inKit.insert (t.sample);
+    pinned.assign ((size_t) n, 0);
+    numVisible = 0;
 
     for (int i = 0; i < n; ++i)
     {
@@ -351,16 +340,9 @@ void MapPage::updateFilters()
             matches[(size_t) i] = all ? 1 : 0;
         }
 
-        // Densité (beaucoup de sons) : une partie des points seulement, toujours les mêmes ;
-        // le son choisi, ceux du kit, les favoris et les résultats de recherche restent affichés.
-        if (keep < 1.0f && i != selected && matches[(size_t) i] == 0
-            && inKit.count (results->sounds[(size_t) i].path) == 0 && ! state.isFavourite (results->sounds[(size_t) i].path))
-        {
-            const auto h = ((juce::uint32) i * 2654435761u) >> 16;
-            if ((float) (h & 0xffff) / 65536.0f >= keep)
-                continue;
-        }
-
+        if (inKit.count (results->sounds[(size_t) i].path) > 0 || state.isFavourite (results->sounds[(size_t) i].path))
+            pinned[(size_t) i] = 1;
+        ++numVisible;
         visible[(size_t) i] = 1;
     }
 
@@ -542,7 +524,6 @@ void MapPage::resized()
     zoomOut.setBounds (z.removeFromTop (38));
     z.removeFromTop (7);
     zoomFit.setBounds (z.removeFromTop (38));
-    density.setBounds (zoomFit.getX() + 9, zoomFit.getBottom() + 26, 20, 90);
 
     // Similarité : en bas de la carte, séparée du zoom.
     simBar.setBounds (canvas.getBounds().reduced (20, 16).removeFromBottom (54).withTrimmedRight (52));
@@ -555,17 +536,6 @@ void MapPage::resized()
     s.removeFromTop (14);
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
-}
-
-void MapPage::paintOverChildren (juce::Graphics& g)
-{
-    // Libellé de la glissière de densité (posée sur la carte, sous le zoom).
-    if (density.isVisible())
-    {
-        g.setFont (theme::label (9.5f));
-        g.setColour (theme::textDim);
-        g.drawText (juce::String::fromUTF8 ("POINTS"), density.getBounds().translated (0, density.getHeight() + 4).withHeight (14).expanded (16, 0), juce::Justification::centred);
-    }
 }
 
 void MapPage::paint (juce::Graphics& g)
@@ -681,7 +651,7 @@ int MapPage::Canvas::soundAt (juce::Point<float> screen) const
 
     for (int i = 0; i < (int) pts.size(); ++i)
     {
-        if (! owner.isVisibleSound (i))
+        if (lodFade (i) <= 0.0f)
             continue;
 
         const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
@@ -697,8 +667,23 @@ int MapPage::Canvas::soundAt (juce::Point<float> screen) const
     return found;
 }
 
+float MapPage::Canvas::lodFade (int i) const
+{
+    // Niveau de détail : carte entière = au plus ~pointBudget points ; en zoomant, les points
+    // manquants apparaissent peu à peu (toujours les mêmes, dans un ordre fixe), en fondu.
+    if (! owner.isVisibleSound (i))
+        return 0.0f;
+    if (lodKeep >= 1.0f || i == owner.selected || owner.pinned[(size_t) i] != 0
+        || (owner.searching && owner.matches[(size_t) i] != 0))
+        return 1.0f;
+    const auto rank = (float) ((((juce::uint32) i * 2654435761u) >> 16) & 0xffff) / 65536.0f;
+    return juce::jlimit (0.0f, 1.0f, (lodKeep - rank) / (0.3f * lodKeep));
+}
+
 void MapPage::Canvas::rebuildCache()
 {
+    lodKeep = owner.numVisible > 0 ? (float) pointBudget * zoom * zoom / (float) owner.numVisible : 1.0f;
+
     const auto scale = juce::jmax (1.0f, (float) juce::Component::getApproximateScaleFactorForComponent (this));
     const auto w = juce::jmax (1, juce::roundToInt (getWidth() * scale)), h = juce::jmax (1, juce::roundToInt (getHeight() * scale));
 
@@ -718,7 +703,7 @@ void MapPage::Canvas::rebuildCache()
     const auto& pts = owner.map->points;
     const auto r = dotRadius();
     const auto bounds = getLocalBounds().toFloat().expanded (r * 3.0f);
-    const auto glow = pts.size() < 6000;
+    const auto glow = juce::jmin ((float) owner.numVisible, lodKeep * (float) owner.numVisible) < 6000.0f;
 
     // 1. Sons masqués par les filtres : à peine visibles, pour garder la forme de la carte.
     g.setColour (theme::textDim.withAlpha (0.08f));
@@ -753,12 +738,13 @@ void MapPage::Canvas::rebuildCache()
         const auto haze = juce::jmax (14.0f, r * 9.0f);
         for (int i = 0; i < (int) pts.size(); ++i)
         {
-            if (! owner.isVisibleSound (i))
+            const auto fade = lodFade (i);
+            if (fade <= 0.0f)
                 continue;
             const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
             if (! bounds.expanded (haze).contains (p))
                 continue;
-            g.setColour (owner.colourOf (i).withAlpha (0.022f));
+            g.setColour (owner.colourOf (i).withAlpha (0.022f * fade));
             g.fillEllipse (p.x - haze, p.y - haze, haze * 2.0f, haze * 2.0f);
         }
     }
@@ -767,7 +753,8 @@ void MapPage::Canvas::rebuildCache()
     {
         for (int i = 0; i < (int) pts.size(); ++i)
         {
-            if (! owner.isVisibleSound (i))
+            const auto fade = lodFade (i);
+            if (fade <= 0.0f)
                 continue;
 
             const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
@@ -775,7 +762,7 @@ void MapPage::Canvas::rebuildCache()
                 continue;
 
             const auto dimmed = owner.searching && ! owner.matches[(size_t) i];
-            const auto c = owner.colourOf (i);
+            const auto c = owner.colourOf (i).withMultipliedAlpha (fade);
 
             if (pass == 0)
             {

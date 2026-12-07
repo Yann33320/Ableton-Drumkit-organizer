@@ -16,7 +16,7 @@ namespace
         "Édition du son (clic sur la forme d'onde d'une piste) : marqueurs de début et de fin, boucle façon sampler, fondus, volume, Snap, silence du début, lecture à l'envers, stéréo/mono, phase, et un accordeur (La = 440 Hz réglable en glissant). Le fichier n'est jamais modifié.",
         "Réglages de la piste : clic droit sur une piste → « Réglages de la piste… », tout au même endroit.",
         "Échange à chaud : bouton à deux flèches sur chaque piste. Allumé, chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir).",
-        "Carte : sans zone vide (nuage régulier), flèches tournées vers les pistes, filtres plus simples (clic = seulement cette famille), sons seuls par défaut et filtre « Boucles », glissière « Points » pour alléger l'affichage, et la ligne de la piste en bas quand vous lui donnez un son.",
+        "Carte : sans zone vide (nuage régulier), flèches tournées vers les pistes, filtres plus simples (clic = seulement cette famille), sons seuls par défaut et filtre « Boucles », affichage allégé quand il y a énormément de sons (les points arrivent en zoomant), et la ligne de la piste en bas quand vous lui donnez un son.",
         "Vers Ableton : glisser la poignée d'une piste = clip MIDI ; avec Alt (Option sur Mac) = le son, réglages compris, qui arrive dans un Simpler." };
 }
 

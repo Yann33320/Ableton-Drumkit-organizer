@@ -201,6 +201,8 @@ namespace
         return res;
     }
 
+    constexpr int numBands = 24;   // bandes du portrait (MSVC : hors des lambdas)
+
     juce::uint32 hashOf (const juce::String& s)
     {
         juce::uint32 h = 2166136261u;
@@ -310,7 +312,7 @@ juce::AudioBuffer<float> render (const Dna& d, juce::uint32 seed)    { return re
 //==============================================================================
 std::vector<float> portrait (const juce::AudioBuffer<float>& audio, double rate)
 {
-    constexpr int order = 11, N = 1 << order, hop = N / 2, bands = 24;
+    constexpr int order = 11, N = 1 << order, hop = N / 2;
     const auto mono = toMono44k (audio, rate);
     const auto* x = mono.getReadPointer (0);
     const auto n = mono.getNumSamples();
@@ -324,9 +326,9 @@ std::vector<float> portrait (const juce::AudioBuffer<float>& audio, double rate)
 
     static const auto edges = []
     {
-        std::array<double, bands + 1> r {};
-        for (int b = 0; b <= bands; ++b)
-            r[(size_t) b] = 30.0 * std::pow (12000.0 / 30.0, (double) b / bands);
+        std::array<double, numBands + 1> r {};
+        for (int b = 0; b <= numBands; ++b)
+            r[(size_t) b] = 30.0 * std::pow (12000.0 / 30.0, (double) b / numBands);
         return r;
     }();
 
@@ -336,7 +338,7 @@ std::vector<float> portrait (const juce::AudioBuffer<float>& audio, double rate)
         window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (N - 1));
 
     const auto frames = (int) (1.2 * renderRate - N) / hop;
-    std::vector<float> out ((size_t) (frames * bands), 0.0f);
+    std::vector<float> out ((size_t) (frames * numBands), 0.0f);
     float maxDb = -200.0f;
     for (int f = 0; f < frames; ++f)
     {
@@ -347,7 +349,7 @@ std::vector<float> portrait (const juce::AudioBuffer<float>& audio, double rate)
             frame[(size_t) i] = at < n ? x[at] * gain * window[(size_t) i] : 0.0f;
         }
         fft.performFrequencyOnlyForwardTransform (frame.data(), true);
-        for (int b = 0; b < bands; ++b)
+        for (int b = 0; b < numBands; ++b)
         {
             const auto lo = juce::jmax (1, (int) (edges[(size_t) b] * N / renderRate));
             const auto hi = juce::jmax (lo + 1, (int) (edges[(size_t) b + 1] * N / renderRate));
@@ -355,7 +357,7 @@ std::vector<float> portrait (const juce::AudioBuffer<float>& audio, double rate)
             for (int k = lo; k < hi && k <= N / 2; ++k)
                 sum += (double) frame[(size_t) k] * frame[(size_t) k];
             const auto db = (float) (10.0 * std::log10 (sum + 1.0e-9));
-            out[(size_t) (f * bands + b)] = db;
+            out[(size_t) (f * numBands + b)] = db;
             maxDb = juce::jmax (maxDb, db);
         }
     }

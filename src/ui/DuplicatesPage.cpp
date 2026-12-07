@@ -819,7 +819,7 @@ void DuplicatesPage::paint (juce::Graphics& g)
     if (results == nullptr || results->sounds.empty())
     {
         g.drawFittedText (juce::String::fromUTF8 ("Aucun scan pour l'instant.\nAjoutez un dossier dans la page Bibliothèque."),
-                          area.toNearestInt(), juce::Justification::centred, 3);
+                          area.toNearestInt(), juce::Justification::centred, 3, 1.0f);
     }
     else if (results->groups.empty())
     {

@@ -21,6 +21,8 @@ public:
     void visibilityChanged() override;
 
     bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void leaveSearch();                                 // la barre de recherche rend le clavier
 
     // Depuis une autre page : sélectionne le son et centre la carte dessus.
     void focusSound (int sound);
@@ -38,10 +40,13 @@ public:
 
 private:
     //==========================================================================
-    class Canvas final : public juce::Component
+    class Canvas final : public juce::Component, public juce::SettableTooltipClient
     {
     public:
-        explicit Canvas (MapPage& o) : owner (o) {}
+        explicit Canvas (MapPage& o) : owner (o)
+        {
+            setTooltip (juce::String::fromUTF8 ("Carte des sons : chaque point est un son, les sons proches se ressemblent. Clic : écouter ; glisser un point : vers Ableton ; clic droit + glisser : se déplacer ; molette : zoom."));
+        }
 
         void paint (juce::Graphics&) override;
         void resized() override                                  { invalidate(); }
@@ -154,6 +159,7 @@ private:
     {
         Chip (MapPage&, int category);
         void paintButton (juce::Graphics&, bool over, bool down) override;
+        void clicked (const juce::ModifierKeys&) override;
 
         MapPage& owner;
         int category;
@@ -198,12 +204,10 @@ private:
     juce::ComboBox genreFilter;
     juce::TextEditor search;
     juce::ToggleButton onlyLibrary { juce::String::fromUTF8 ("Bibliothèque propre seulement") };
-    juce::TextButton playButton { juce::String::fromUTF8 ("Écouter") };
     widgets::IconButton zoomIn { 14 }, zoomOut { 19 }, zoomFit { 18 };
-    juce::TextButton discButton { "Disque" }, globeButton { "Globe" };   // petit interrupteur, en haut à droite de la carte
+    widgets::SlideSwitch viewSwitch { "Disque", "Globe" };   // petit interrupteur, en haut à droite de la carte
     std::vector<juce::uint8> pinned;               // par son : toujours dessiné (kit, favori)
     int numVisible = 0;                            // sons qui passent les filtres
-    juce::TextButton toTrackButton { juce::String::fromUTF8 ("→  Piste") };
     juce::TextButton favouritesChip { juce::String::fromUTF8 ("♥  Favoris") };
     juce::TextButton loopsChip { juce::String::fromUTF8 ("Boucles") };
     SimilarityBar simBar { *this };

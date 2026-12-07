@@ -423,7 +423,7 @@ void TrackColumn::paintMiniMap (juce::Graphics& g, juce::Rectangle<int> area)
     const auto sub = map == nullptr ? juce::String::fromUTF8 ("La carte apparaît après le scan de vos dossiers.")
                    : shown == 0 ? juce::String::fromUTF8 ("Mettez des sons sur les pistes : ils s'affichent ici.")
                                 : juce::String::fromUTF8 ("Un point par piste, à sa place dans le nuage.");
-    g.drawFittedText (sub, text, juce::Justification::topLeft, 3);
+    g.drawFittedText (sub, text, juce::Justification::topLeft, 3, 1.0f);
 }
 
 //==============================================================================

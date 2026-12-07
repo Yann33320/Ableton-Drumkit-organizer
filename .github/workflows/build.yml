@@ -132,6 +132,7 @@ jobs:
         run: |
           version=$(grep -oP 'project\(Twinless VERSION \K[0-9.]+' CMakeLists.txt)
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "release" ]; then
             test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME différent de la version $version de CMakeLists.txt"; exit 1; }
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -149,7 +150,7 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Twinless ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.version }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |

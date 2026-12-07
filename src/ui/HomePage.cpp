@@ -6,40 +6,6 @@ namespace
 {
     constexpr int toDoWidth = 300;
 
-    // Couleurs des pochettes : choisies d'après le nom du dossier, toujours la même pour un dossier.
-    juce::Colour coverColour (const juce::String& name)
-    {
-        static const juce::uint32 colours[] = { 0xffa8304a, 0xff2456b8, 0xffb27a1c, 0xff1f8a68, 0xff6a3cc0, 0xffb2435f };
-        return juce::Colour (colours[(juce::uint32) name.hashCode() % (juce::uint32) std::size (colours)]);
-    }
-
-    // Petite onde de batterie dessinée (décor de pochette), propre à chaque dossier.
-    juce::Path coverWave (juce::Rectangle<float> r, int seed)
-    {
-        juce::Random rnd (seed);
-        juce::Path top, bottom;
-        const auto mid = r.getCentreY(), half = r.getHeight() * 0.5f;
-        const auto decay = 4.5f + rnd.nextFloat() * 3.0f;
-        const auto steps = 120;
-
-        top.startNewSubPath (r.getX(), mid);
-        for (int i = 0; i <= steps; ++i)
-        {
-            const auto t = (float) i / (float) steps;
-            const auto env = std::exp (-t * decay) * (0.55f + 0.45f * std::abs (std::sin (t * 40.0f))) + 0.012f;
-            const auto a = env * (0.85f + 0.15f * rnd.nextFloat()) * half;
-            top.lineTo (r.getX() + t * r.getWidth(), mid - a);
-        }
-        for (int i = steps; i >= 0; --i)
-        {
-            const auto t = (float) i / (float) steps;
-            const auto env = std::exp (-t * decay) * (0.55f + 0.45f * std::abs (std::sin (t * 40.0f))) + 0.012f;
-            top.lineTo (r.getX() + t * r.getWidth(), mid + env * 0.9f * half);
-        }
-        top.closeSubPath();
-        juce::ignoreUnused (bottom);
-        return top;
-    }
 }
 
 HomePage::HomePage (AppState& s) : state (s)
@@ -275,7 +241,7 @@ void HomePage::paintHero (juce::Graphics& g)
     const auto sub = noFolder ? juce::String::fromUTF8 ("Ajoutez un ou plusieurs dossiers de drumkits. Ils sont analysés sans jamais être modifiés.")
                               : juce::String::fromUTF8 ("Chaque son copié une seule fois dans un nouveau dossier. Vos dossiers d'origine restent intacts.");
     g.drawFittedText (sub, text.removeFromTop (44.0f).withWidth (juce::jmin (text.getWidth(), 560.0f)).toNearestInt(),
-                      juce::Justification::topLeft, 2);
+                      juce::Justification::topLeft, 2, 1.0f);
 }
 
 void HomePage::paintToDo (juce::Graphics& g)
@@ -307,7 +273,7 @@ void HomePage::paintToDo (juce::Graphics& g)
         g.setFont (theme::body (13.5f));
         g.drawFittedText (stats.sounds > 0 ? juce::String::fromUTF8 ("Tous les doublons ont été vérifiés. Vous pouvez créer la bibliothèque propre.")
                                            : juce::String::fromUTF8 ("Actualisez pour analyser vos dossiers."),
-                          r.removeFromTop (60.0f).toNearestInt(), juce::Justification::topLeft, 3);
+                          r.removeFromTop (60.0f).toNearestInt(), juce::Justification::topLeft, 3, 1.0f);
         return;
     }
 
@@ -357,7 +323,7 @@ void HomePage::paintStats (juce::Graphics& g)
         g.drawText (juce::String::fromUTF8 (labels[i]), in.removeFromTop (22.0f), juce::Justification::centredLeft, true);
         g.setFont (theme::bold (24.0f));
         g.setColour (theme::text);
-        g.drawFittedText (values[i], in.toNearestInt(), juce::Justification::centredLeft, 1);
+        g.drawFittedText (values[i], in.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     }
 }
 
@@ -385,22 +351,42 @@ void HomePage::paintFolders (juce::Graphics& g)
         const auto name = juce::File (f.path).getFileName();
         auto card = covers[(size_t) i].toFloat();
         auto image = card.withTrimmedBottom (58.0f);
-        const auto colour = coverColour (name);
 
-        juce::ColourGradient grad (colour.brighter (0.25f), image.getX() + image.getWidth() * 0.25f, image.getY() + image.getHeight() * 0.3f,
-                                   colour.darker (0.85f), image.getRight(), image.getBottom(), true);
+        // Pochette (3.2.1) : un petit nuage de points colorés, comme la Carte (plus de forme d'onde).
+        juce::ColourGradient grad (theme::raised, image.getX(), image.getY(), theme::panel.darker (0.35f), image.getRight(), image.getBottom(), false);
         g.setGradientFill (grad);
         g.fillRoundedRectangle (image, theme::mediaRadius);
+        {
+            juce::Graphics::ScopedSaveState save (g);
+            juce::Path clip;
+            clip.addRoundedRectangle (image, theme::mediaRadius);
+            g.reduceClipRegion (clip);
+            juce::Random rnd (name.hashCode());
+            const auto centre = image.getCentre();
+            const auto radius = juce::jmin (image.getWidth(), image.getHeight()) * 0.42f;
+            for (int dot = 0; dot < 90; ++dot)
+            {
+                // Quelques familles groupées, comme sur la carte : chaque groupe a sa couleur.
+                const auto group = dot % 5;
+                const auto ga = (float) group / 5.0f * juce::MathConstants<float>::twoPi + (float) (name.hashCode() % 7);
+                const auto gc = centre + juce::Point<float> (std::cos (ga), std::sin (ga)) * radius * 0.5f;
+                const auto a = rnd.nextFloat() * juce::MathConstants<float>::twoPi;
+                const auto dist = radius * 0.45f * std::sqrt (rnd.nextFloat());
+                const auto p = gc + juce::Point<float> (std::cos (a), std::sin (a)) * dist;
+                const auto c = theme::categoryColour ((group * 3 + std::abs (name.hashCode())) % 11);
+                const auto size = 2.0f + rnd.nextFloat() * 2.5f;
+                g.setColour (c.withAlpha (0.18f));
+                g.fillEllipse (juce::Rectangle<float> (size * 3.0f, size * 3.0f).withCentre (p));
+                g.setColour (c.withAlpha (0.9f));
+                g.fillEllipse (juce::Rectangle<float> (size, size).withCentre (p));
+            }
+        }
         if (i == hoveredCover)
         {
             g.setColour (theme::text.withAlpha (0.06f));
             g.fillRoundedRectangle (image, theme::mediaRadius);
         }
 
-        const auto waveArea = image.reduced (image.getWidth() * 0.08f, 0.0f).withSizeKeepingCentre (image.getWidth() * 0.84f,
-                                                                                                     juce::jmin (90.0f, image.getHeight() * 0.36f));
-        g.setColour (theme::text.withAlpha (0.9f));
-        g.fillPath (coverWave (waveArea, name.hashCode()));
 
         // Nombre de sons, en bas à droite de la pochette.
         const auto count = juce::String (f.sounds) + " sons";

@@ -23,6 +23,9 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    static constexpr int sidebarWidth = 228;
+    int reservedBottom = 0;                  // place laissée en bas de la barre de gauche (panneau d'aide)
+
     enum Page { home, library, duplicates, sorting, journal, settings, numPages };
     void showPage (Page);
     Page currentPage() const                      { return current; }

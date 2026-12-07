@@ -707,7 +707,7 @@ void SampleEditor::paint (juce::Graphics& g)
     g.setFont (theme::title (22.0f));
     g.setColour (theme::text);
     const auto name = t->sample.isEmpty() ? juce::String::fromUTF8 ("Piste vide") : juce::File (t->sample).getFileName();
-    g.drawFittedText (name, head.toNearestInt(), juce::Justification::centredLeft, 1);
+    g.drawFittedText (name, head.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
 
     const auto w = waveArea();
     g.setColour (theme::panel);
@@ -923,7 +923,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.setFont (theme::body (13.0f));
             g.setColour (theme::textDim);
             g.drawFittedText (juce::String::fromUTF8 ("Pas de note nette\n(bruit, clap, charley…)"),
-                              juce::Rectangle<float> (a.getX(), centre.y - 40.0f, a.getWidth(), 50.0f).toNearestInt(), juce::Justification::centred, 2);
+                              juce::Rectangle<float> (a.getX(), centre.y - 40.0f, a.getWidth(), 50.0f).toNearestInt(), juce::Justification::centred, 2, 1.0f);
         }
 
         sliderLabel (transpose, "TRANSPOSITION", (t->pitch > 0.0f ? "+" : "") + juce::String (t->pitch, std::abs (t->pitch - std::round (t->pitch)) > 0.01f ? 1 : 0) + " demi-tons");

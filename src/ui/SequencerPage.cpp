@@ -45,7 +45,7 @@ namespace
 
 //==============================================================================
 // Une ligne : réglages de la piste + cases.
-class SequencerPage::Row final : public juce::Component
+class SequencerPage::Row final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Row (SequencerPage& o, int index) : owner (o), track (index)
@@ -131,7 +131,7 @@ public:
         knobAt (tone, cols.tone);
         knobAt (vel, cols.vel);
         knobAt (nudge, cols.nudge);
-        filter.setBounds (cols.filter.getStart(), cy - 10, cols.filter.getLength(), 20);
+        filter.setBounds (cols.filter.getStart(), cy - 14, cols.filter.getLength(), 20);
         send1.setBounds (cols.sends.getStart() + 12, cy - 17, cols.sends.getLength() - 12, 16);
         send2.setBounds (cols.sends.getStart() + 12, cy + 1, cols.sends.getLength() - 12, 16);
         swing.setBounds (cols.groove.getStart(), cy + 2, cols.groove.getLength(), 16);
@@ -141,7 +141,9 @@ public:
     juce::Rectangle<int> soundBox() const   { const auto c = owner.columns().sound; return { c.getStart(), getHeight() / 2 - 15, c.getLength(), 30 }; }
     juce::Rectangle<int> envBox() const     { const auto c = owner.columns().env;   return { c.getStart(), getHeight() / 2 - 15, c.getLength(), 30 }; }
     juce::Rectangle<int> reverseBox() const { const auto c = owner.columns().play;  return { c.getStart() + 2, getHeight() / 2 - 17, c.getLength() - 4, 15 }; }
-    juce::Rectangle<int> chokeBox() const   { const auto c = owner.columns().play;  return { c.getStart() + 2, getHeight() / 2 + 2, c.getLength() - 4, 15 }; }
+    juce::Rectangle<int> voicesBox() const  { const auto c = owner.columns().play;  return { c.getStart() + 2, getHeight() / 2 + 2, c.getLength() - 4, 15 }; }
+    juce::Rectangle<int> accentBox() const  { const auto c = owner.columns().acc;   return { c.getStart() + 1, getHeight() / 2 - 9, 18, 18 }; }
+    juce::Rectangle<int> circuitBox() const { const auto c = owner.columns().filter; return { c.getStart(), getHeight() / 2 + 9, c.getLength(), 13 }; }
 
     juce::Rectangle<float> stepBox (int visibleIndex, int perPage, int perBeat) const
     {
@@ -239,11 +241,12 @@ public:
             }
         }
 
-        // Enveloppe : montée (attaque), puis chute jusqu'à la longueur choisie ; deux poignées.
+        // Enveloppe : montée (attaque), puis chute jusqu'à la longueur choisie ; trois poignées
+        // comme dans Ableton (sommet = attaque, fin = chute, point du milieu = forme de la chute).
         {
             const auto box = envBox().toFloat();
-            const auto ax = box.getX() + box.getWidth() * 0.25f * t.attack;
-            const auto dx = ax + (box.getRight() - ax) * t.decay;
+            const auto hnd = envHandles (t);
+            const auto ax = hnd.attack.x, dx = hnd.decay.x;
             const auto exponent = 0.5f + t.curve * 3.5f;
             juce::Path p;
             p.startNewSubPath (box.getX(), box.getBottom());
@@ -261,23 +264,56 @@ public:
             g.fillPath (fill);
             g.setColour (c);
             g.strokePath (p, juce::PathStrokeType (1.5f));
-            g.setColour (theme::text);
-            g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ ax, box.getY() }));
-            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ dx, box.getBottom() - (t.decay >= 0.999f ? 0.75f * box.getHeight() : 0.0f) }));
+            const auto dot = [&] (juce::Point<float> at, Mode m, float size)
+            {
+                const auto hot = mode == m || hoverHandle == m;
+                g.setColour (hot ? c.brighter (0.4f) : theme::text);
+                g.fillEllipse (juce::Rectangle<float> (hot ? size + 2.0f : size, hot ? size + 2.0f : size).withCentre (at));
+            };
+            dot (hnd.attack, Mode::attack, 6.0f);
+            dot (hnd.decay, Mode::decay, 6.0f);
+            g.setColour (theme::text.withAlpha (0.6f));
+            dot (hnd.curve, Mode::curve, 4.5f);
         }
 
-        // Lecture : inversée (⇆) et groupe de coupure (G1..G4).
+        // Lecture : inversée (⇆) et nombre de voix (M = Mono, 2..8).
         {
-            const auto rev = reverseBox().toFloat(), ch = chokeBox().toFloat();
+            const auto rev = reverseBox().toFloat(), vb = voicesBox().toFloat();
             g.setColour (t.reverse ? c : theme::raised.brighter (0.06f));
             g.fillRoundedRectangle (rev, 4.0f);
             g.setColour (t.reverse ? theme::background : theme::textDim);
             g.setFont (theme::bold (10.5f));
             g.drawText (juce::String::fromUTF8 ("⇆"), rev, juce::Justification::centred);
-            g.setColour (t.choke > 0 ? c.withAlpha (0.25f) : theme::raised.brighter (0.06f));
-            g.fillRoundedRectangle (ch, 4.0f);
-            g.setColour (t.choke > 0 ? c.brighter (0.3f) : theme::textDim);
-            g.drawText (t.choke > 0 ? "G" + juce::String (t.choke) : juce::String::fromUTF8 ("G–"), ch, juce::Justification::centred);
+            g.setColour (t.voices > 1 ? c.withAlpha (0.25f) : theme::raised.brighter (0.06f));
+            g.fillRoundedRectangle (vb, 4.0f);
+            g.setColour (t.voices > 1 ? c.brighter (0.3f) : theme::textDim);
+            g.setFont (theme::bold (9.5f));
+            g.drawText (t.voices <= 1 ? juce::String ("M") : juce::String (t.voices) + "v", vb, juce::Justification::centred);
+        }
+
+        // Filtre : circuit choisi, écrit sous la glissière (clic : changer).
+        {
+            const auto cb = circuitBox().toFloat();
+            g.setFont (theme::mono (8.5f));
+            g.setColour (std::abs (t.filter) > 0.02f || t.drive > 0.001f ? c.brighter (0.2f) : theme::textDim);
+            g.drawText (dko::filterTypeName (t.filterType) + (t.drive > 0.001f ? " D" + juce::String (juce::roundToInt (t.drive * 100.0f)) : juce::String())
+                            + juce::String::fromUTF8 (" ▾"), cb, juce::Justification::centred, false);
+        }
+
+        // Accentuation : case « appliquée à cette piste ».
+        {
+            const auto ab = accentBox().toFloat();
+            const auto on = t.accentOn;
+            g.setColour (on ? c.withAlpha (0.9f) : theme::raised.brighter (0.06f));
+            g.fillRoundedRectangle (ab, 4.0f);
+            g.setColour (on ? theme::background : theme::textDim);
+            g.setFont (theme::bold (10.0f));
+            g.drawText ("A", ab, juce::Justification::centred);
+            if (on && (t.accentAmount <= 0.0f || ! owner.kit.get().accentOn))
+            {
+                g.setColour (theme::background.withAlpha (0.45f));
+                g.fillRoundedRectangle (ab, 4.0f);   // appliquée, mais sans effet pour l'instant
+            }
         }
 
         // Envois : petits « 1 » et « 2 » devant les glissières.
@@ -296,7 +332,7 @@ public:
             g.fillRoundedRectangle (box.reduced (0.0f, 1.0f), 4.0f);
             g.setFont (theme::body (10.5f));
             g.setColour (t.swing > 0.0f ? theme::text : theme::textDim);
-            g.drawFittedText (k.grooveNameOf (t.groove) + juce::String::fromUTF8 (" ▾"), box.toNearestInt().reduced (3, 0), juce::Justification::centred, 1, 0.8f);
+            g.drawFittedText (k.grooveNameOf (t.groove) + juce::String::fromUTF8 (" ▾"), box.toNearestInt().reduced (3, 0), juce::Justification::centred, 1, 1.0f);
         }
 
         // Cases du pattern affiché.
@@ -398,20 +434,32 @@ public:
             return;
         }
 
-        if (chokeBox().contains (p))
+        if (voicesBox().contains (p))
         {
-            owner.kit.edit ([i = track] (dko::Kit& kk) { auto& c = kk.tracks[(size_t) i].choke; c = (c + 1) % 5; });
+            showVoicesMenu();
             return;
         }
 
-        if (envBox().expanded (4, 8).contains (p))
+        if (accentBox().expanded (2).contains (p))
         {
+            owner.kit.edit ([i = track] (dko::Kit& kk) { kk.tracks[(size_t) i].accentOn = ! kk.tracks[(size_t) i].accentOn; });
+            return;
+        }
+
+        if (circuitBox().contains (p))
+        {
+            showCircuitMenu();
+            return;
+        }
+
+        if (envBox().expanded (6, 8).contains (p))
+        {
+            // Comme dans Ableton : on attrape la poignée la plus proche, qui suit ensuite la souris.
             const auto& t = k.tracks[(size_t) track];
-            const auto box = envBox().toFloat();
-            const auto ax = box.getX() + box.getWidth() * 0.25f * t.attack;
-            const auto dx = ax + (box.getRight() - ax) * t.decay;
-            mode = std::abs ((float) p.x - ax) < std::abs ((float) p.x - dx) && (float) p.y < box.getCentreY() ? Mode::attack : Mode::decay;
-            startValue = mode == Mode::attack ? t.attack : t.decay;
+            const auto h = envHandles (t);
+            const auto pf = p.toFloat();
+            const auto da = pf.getDistanceFrom (h.attack), dd = pf.getDistanceFrom (h.decay), dc = pf.getDistanceFrom (h.curve);
+            mode = da <= dd && da <= dc ? Mode::attack : (dc < dd ? Mode::curve : Mode::decay);
             startCurve = t.curve;
             owner.kit.beginGesture();
             return;
@@ -454,17 +502,24 @@ public:
         if (! juce::isPositiveAndBelow (track, (int) k.tracks.size()))
             return;
 
-        if (mode == Mode::attack || mode == Mode::decay)
+        if (mode == Mode::attack || mode == Mode::decay || mode == Mode::curve)
         {
-            const auto dxPix = (float) e.getDistanceFromDragStartX(), dyPix = (float) e.getDistanceFromDragStartY();
-            const auto value = juce::jlimit (0.0f, 1.0f, startValue + dxPix / (float) envBox().getWidth() * (mode == Mode::attack ? 2.0f : 1.0f));
-            const auto curve = juce::jlimit (0.0f, 1.0f, startCurve + dyPix / 60.0f);
-            const auto isAttack = mode == Mode::attack;
-            owner.kit.editQuiet ([i = track, value, curve, isAttack] (dko::Kit& kk)
+            // La poignée reste sous la souris : attaque = sommet, chute = fin de la courbe,
+            // courbe = point au milieu de la chute (vers le haut : plus douce, vers le bas : plus sèche).
+            const auto box = envBox().toFloat();
+            const auto& t = k.tracks[(size_t) track];
+            const auto x = (float) e.x;
+            const auto ax = box.getX() + box.getWidth() * 0.25f * t.attack;
+            const auto m = mode;
+            const auto value = m == Mode::attack ? juce::jlimit (0.0f, 1.0f, (x - box.getX()) / (box.getWidth() * 0.25f))
+                             : m == Mode::decay  ? juce::jlimit (0.02f, 1.0f, (x - ax) / juce::jmax (1.0f, box.getRight() - ax))
+                                                 : juce::jlimit (0.0f, 1.0f, startCurve + (float) e.getDistanceFromDragStartY() / 40.0f);
+            owner.kit.editQuiet ([i = track, value, m] (dko::Kit& kk)
             {
-                auto& t = kk.tracks[(size_t) i];
-                if (isAttack) t.attack = value;
-                else        { t.decay = value; t.curve = curve; }
+                auto& tr = kk.tracks[(size_t) i];
+                if (m == Mode::attack)     tr.attack = value;
+                else if (m == Mode::decay) tr.decay = value >= 0.985f ? 1.0f : value;
+                else                       tr.curve = value;
             });
             return;
         }
@@ -525,7 +580,7 @@ public:
 
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (envBox().expanded (4, 8).contains (e.getPosition()))
+        if (envBox().expanded (6, 8).contains (e.getPosition()))
             owner.kit.edit ([i = track] (dko::Kit& k) { auto& t = k.tracks[(size_t) i]; t.attack = 0.0f; t.decay = 1.0f; t.curve = 0.5f; });
 
         // Double-clic sur un point : retour à 1 roulement / hauteur 0.
@@ -537,6 +592,115 @@ public:
                 if (part == 1) t.setRoll (k.editPattern, step, 1);
                 else           t.setTune (k.editPattern, step, 0);
             });
+    }
+
+    struct EnvHandles { juce::Point<float> attack, decay, curve; };
+
+    EnvHandles envHandles (const dko::Track& t) const
+    {
+        const auto box = envBox().toFloat();
+        const auto ax = box.getX() + box.getWidth() * 0.25f * t.attack;
+        const auto dx = ax + (box.getRight() - ax) * t.decay;
+        const auto exponent = 0.5f + t.curve * 3.5f;
+        const auto levelAt = [&] (float u) { return t.decay >= 0.999f ? 1.0f - 0.25f * u : std::pow (1.0f - u, exponent); };
+        return { { ax, box.getY() },
+                 { dx, box.getBottom() - levelAt (1.0f) * box.getHeight() },
+                 { ax + (dx - ax) * 0.5f, box.getBottom() - levelAt (0.5f) * box.getHeight() } };
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        // Texte du panneau d'aide (survol) selon la zone.
+        const auto p = e.getPosition();
+        const auto tip = soundBox().contains (p)   ? "Son de la piste : clic pour l'écouter et ouvrir « Édition du son »."
+                       : envBox().expanded (6, 8).contains (p) ? "Enveloppe, comme dans Ableton : le sommet règle l'attaque, le point de fin la chute, le point du milieu la forme de la chute. Double-clic : retour au départ."
+                       : reverseBox().contains (p) ? "Lecture à l'envers."
+                       : voicesBox().contains (p)  ? "Voix : Mono = le coup précédent s'éteint en douceur (conseillé pour les 808) ; 2 à 8 voix = les coups se superposent."
+                       : circuitBox().contains (p) ? "Circuit du filtre (SVF, MS2, DFM, PRD, Diode), Drive et résonance : clic pour choisir."
+                       : accentBox().expanded (2).contains (p) ? "A : l'accentuation s'applique à cette piste. Sa courbe se dessine en bas quand la piste est choisie."
+                       : grooveNameBox().contains (p) ? "Type de groove : clic pour le choisir, la glissière dessous règle son dosage."
+                       : hitStep (p).first >= 0 ? "Cases : clic pour allumer ou éteindre, glisser pour peindre, haut / bas pour la vélocité. Points dessous : roulement et hauteur du pas."
+                       : "";
+        setTooltip (juce::String::fromUTF8 (tip));
+
+        auto h = Mode::none;
+        const auto& k = owner.kit.get();
+        if (envBox().expanded (6, 8).contains (e.getPosition()) && juce::isPositiveAndBelow (track, (int) k.tracks.size()))
+        {
+            const auto hnd = envHandles (k.tracks[(size_t) track]);
+            const auto p = e.position;
+            const auto da = p.getDistanceFrom (hnd.attack), dd = p.getDistanceFrom (hnd.decay), dc = p.getDistanceFrom (hnd.curve);
+            h = da <= dd && da <= dc ? Mode::attack : (dc < dd ? Mode::curve : Mode::decay);
+        }
+        setMouseCursor (h == Mode::none ? juce::MouseCursor::NormalCursor
+                        : h == Mode::curve ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::LeftRightResizeCursor);
+        if (h != hoverHandle)
+        {
+            hoverHandle = h;
+            repaint (envBox().expanded (8));
+        }
+    }
+
+    void mouseExit (const juce::MouseEvent&) override
+    {
+        if (hoverHandle != Mode::none) { hoverHandle = Mode::none; repaint(); }
+    }
+
+    void showVoicesMenu()
+    {
+        const auto& t = owner.kit.get().tracks[(size_t) track];
+        juce::PopupMenu m;
+        m.addSectionHeader ("Voix de la piste");
+        m.addItem (1, juce::String::fromUTF8 ("Mono : le coup précédent s'éteint en douceur (conseillé pour les 808)"), true, t.voices <= 1);
+        for (int v : { 2, 3, 4, 6, 8 })
+            m.addItem (v, juce::String (v) + juce::String::fromUTF8 (" voix : les coups se superposent"), true, t.voices == v);
+        juce::Component::SafePointer<Row> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe] (int id)
+        {
+            if (safe != nullptr && id > 0)
+                safe->owner.kit.edit ([i = safe->track, id] (dko::Kit& kk) { kk.tracks[(size_t) i].voices = id; });
+        });
+    }
+
+    void showCircuitMenu()
+    {
+        const auto& t = owner.kit.get().tracks[(size_t) track];
+        juce::PopupMenu m;
+        m.addSectionHeader ("Circuit du filtre");
+        for (int type = 0; type < dko::numFilterTypes; ++type)
+            m.addItem (1 + type, dko::filterTypeName (type) + "  -  " + dko::filterTypeDescription (type), true, t.filterType == type);
+        m.addSeparator();
+        juce::PopupMenu drive;
+        for (int d : { 0, 20, 40, 60, 80, 100 })
+            drive.addItem (100 + d, d == 0 ? juce::String ("Aucun") : juce::String (d) + " %", true, juce::roundToInt (t.drive * 100.0f) == d);
+        m.addSubMenu ("Drive", drive);
+        juce::PopupMenu res;
+        for (int r : { 0, 20, 40, 60, 80, 100 })
+            res.addItem (300 + r, juce::String (r) + " %", true, juce::roundToInt (t.resonance * 100.0f) == r);
+        m.addSubMenu (juce::String::fromUTF8 ("Résonance"), res);
+        m.addItem (500, "Garder le grave", true, t.keepLow);
+        m.addSeparator();
+        m.addItem (600, juce::String::fromUTF8 ("Réglages fins de la piste…"));
+        juce::Component::SafePointer<Row> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe] (int id)
+        {
+            if (safe == nullptr || id == 0)
+                return;
+            if (id == 600)
+            {
+                if (safe->owner.column.onTrackSettings)
+                    safe->owner.column.onTrackSettings (safe->track);
+                return;
+            }
+            safe->owner.kit.edit ([i = safe->track, id] (dko::Kit& kk)
+            {
+                auto& tr = kk.tracks[(size_t) i];
+                if (id >= 1 && id <= dko::numFilterTypes) tr.filterType = id - 1;
+                else if (id >= 100 && id < 300)           tr.drive = (float) (id - 100) / 100.0f;
+                else if (id >= 300 && id < 500)           tr.resonance = (float) (id - 300) / 100.0f;
+                else if (id == 500)                       tr.keepLow = ! tr.keepLow;
+            });
+        });
     }
 
     void showGrooveMenu()
@@ -615,8 +779,8 @@ public:
 
     juce::Slider level, pan, pitch, tone, vel, nudge, filter, send1, send2, swing;
 
-    enum class Mode { none, stepOn, paintOn, paintOff, velocity, attack, decay, roll, tune };
-    Mode mode = Mode::none;
+    enum class Mode { none, stepOn, paintOn, paintOff, velocity, attack, decay, curve, roll, tune };
+    Mode mode = Mode::none, hoverHandle = Mode::none;
     int downStep = -1, lastStep = -1, startInt = 0;
     float downValue = 0.0f, startValue = 0.0f, startCurve = 0.0f;
 };
@@ -647,7 +811,7 @@ public:
         g.setColour (theme::textFaint);
         g.drawText ("PATTERNS", 16, 0, 90, getHeight(), juce::Justification::centredLeft);
 
-        const auto playingPattern = owner.playingChain >= 0 && ! k.chain.empty() && owner.playingChain < (int) k.chain.size() ? k.chain[(size_t) owner.playingChain] : -1;
+        const auto playingPattern = owner.playingChain >= 0 && k.playsChain() && owner.playingChain < (int) k.chain.size() ? k.chain[(size_t) owner.playingChain] : -1;
         for (int i = 0; i <= n; ++i)
         {
             const auto r = patternChip (i).toFloat();
@@ -696,10 +860,15 @@ public:
                 theme::drawIcon (g, 14, r.withSizeKeepingCentre (12.0f, 12.0f), theme::textDim, 1.6f);
                 continue;
             }
-            const auto playing = i == owner.playingChain;
+            const auto playing = i == owner.playingChain && ! k.soloPattern;
             g.setColour (playing ? theme::accent : (hover == 1000 + i ? theme::raised.brighter (0.1f) : theme::raised));
             g.fillRoundedRectangle (r, 7.0f);
-            g.setColour (playing ? theme::text : theme::text);
+            if (i == k.chainStart && ! k.soloPattern && chain.size() > 1)
+            {
+                g.setColour (theme::accent);
+                g.fillRoundedRectangle (r.withHeight (3.0f).translated (0.0f, r.getHeight() + 2.0f).reduced (6.0f, 0.0f), 1.5f);   // départ
+            }
+            g.setColour (k.soloPattern ? theme::textDim : theme::text);
             g.setFont (theme::bold (12.5f));
             g.drawText (dko::Kit::patternName (chain[(size_t) i]), r, juce::Justification::centred);
         }
@@ -717,7 +886,8 @@ public:
         g.setFont (theme::body (11.5f));
         g.setColour (theme::textFaint);
         g.drawText (chain.empty() ? juce::String::fromUTF8 ("vide : le pattern affiché tourne en boucle")
-                                  : juce::String::fromUTF8 ("glisser pour réordonner · clic droit pour retirer"),
+                  : k.soloPattern ? juce::String::fromUTF8 ("lecture : pattern ") + dko::Kit::patternName (k.editPattern) + juce::String::fromUTF8 (" seul · cliquer l'ordre pour tout rejouer")
+                                  : juce::String::fromUTF8 ("lecture : tout l'ordre · cliquer un pattern pour le jouer seul"),
                     hintX, 0, juce::jmax (0, rightLimit - hintX), getHeight(), juce::Justification::centredLeft, true);
     }
 
@@ -745,10 +915,10 @@ public:
         {
             hover = h;
             const auto n = (int) owner.kit.get().patterns.size();
-            setTooltip (p == n ? juce::String::fromUTF8 ("Nouveau pattern (vide) · clic droit : copie du pattern affiché")
-                      : p >= 0 ? juce::String::fromUTF8 ("Clic : afficher · clic droit : dupliquer, effacer, supprimer…")
+            setTooltip (p == n ? juce::String::fromUTF8 ("Nouveau pattern (copie du pattern A) · clic droit : copie du pattern affiché")
+                      : p >= 0 ? juce::String::fromUTF8 ("Clic : afficher et jouer ce pattern seul · clic droit : dupliquer, effacer, supprimer…")
                       : c == (int) owner.kit.get().chain.size() ? juce::String::fromUTF8 ("Ajouter un pattern à l'ordre de lecture")
-                      : c >= 0 ? juce::String::fromUTF8 ("Glisser : réordonner · clic droit : retirer") : juce::String());
+                      : c >= 0 ? juce::String::fromUTF8 ("Clic : jouer l'ordre de lecture depuis ici · glisser : réordonner · clic droit : retirer") : juce::String());
             repaint();
         }
     }
@@ -764,7 +934,8 @@ public:
 
         if (p == n)
         {
-            const auto copy = e.mods.isPopupMenu() ? kit.get().editPattern : -1;
+            // Nouveau pattern = copie exacte du pattern A (clic droit : copie du pattern affiché).
+            const auto copy = e.mods.isPopupMenu() ? kit.get().editPattern : 0;
             kit.edit ([copy] (dko::Kit& k) { k.editPattern = k.addPattern (copy); });
             owner.selectPattern (kit.get().editPattern);
             return;
@@ -791,7 +962,11 @@ public:
         {
             if (e.mods.isPopupMenu())
             {
-                kit.edit ([c] (dko::Kit& k) { k.chain.erase (k.chain.begin() + c); });
+                kit.edit ([c] (dko::Kit& k)
+                {
+                    k.chain.erase (k.chain.begin() + c);
+                    k.chainStart = juce::jlimit (0, juce::jmax (0, (int) k.chain.size() - 1), k.chainStart > c ? k.chainStart - 1 : k.chainStart);
+                });
                 return;
             }
             dragFrom = c;
@@ -829,7 +1004,7 @@ public:
             }
             else
             {
-                owner.selectPattern (kit.get().chain[(size_t) from]);   // clic : afficher ce pattern
+                owner.playChainFrom (from);   // clic : tout l'ordre de lecture, depuis ce pattern
             }
         }
         dragFrom = -1;
@@ -853,7 +1028,7 @@ public:
                 return;
             auto& kit = safe->owner.kit;
             if (id == 1)      { kit.edit ([p] (dko::Kit& k) { k.editPattern = k.addPattern (p); }); safe->owner.selectPattern (kit.get().editPattern); }
-            else if (id == 2) kit.edit ([p] (dko::Kit& k) { k.chain.push_back (p); });
+            else if (id == 2) kit.edit ([p] (dko::Kit& k) { k.chain.push_back (p); k.soloPattern = false; });
             else if (id == 3) kit.edit ([p] (dko::Kit& k) { for (auto& t : k.tracks) if (juce::isPositiveAndBelow (p, (int) t.steps.size())) std::fill (t.steps[(size_t) p].begin(), t.steps[(size_t) p].end(), 0.0f); });
             else if (id == 4) { kit.edit ([p] (dko::Kit& k) { k.removePattern (p); }); safe->owner.selectPattern (kit.get().editPattern); }
         });
@@ -872,8 +1047,8 @@ public:
         {
             if (safe == nullptr || id == 0)
                 return;
-            if (id == 1000) safe->owner.kit.edit ([] (dko::Kit& k) { k.chain.clear(); });
-            else            safe->owner.kit.edit ([id] (dko::Kit& k) { k.chain.push_back (id - 1); });
+            if (id == 1000) safe->owner.kit.edit ([] (dko::Kit& k) { k.chain.clear(); k.chainStart = 0; k.soloPattern = false; });
+            else            safe->owner.kit.edit ([id] (dko::Kit& k) { k.chain.push_back (id - 1); k.soloPattern = false; });
         });
     }
 
@@ -884,7 +1059,8 @@ public:
 };
 
 //==============================================================================
-// Accentuation : une valeur par case, dessinée à la souris. Les formes servent de point de départ.
+// Accentuation de la piste choisie : une valeur par case, dessinée à la souris. Chaque piste a
+// sa propre courbe ; les formes et leur période (1/8, 1/4, 1/2) servent de point de départ.
 class SequencerPage::AccentEditor final : public juce::Component
 {
 public:
@@ -895,11 +1071,13 @@ public:
         {
             auto* b = shapeButtons.add (new juce::TextButton (juce::String::fromUTF8 (shapes[i])));
             theme::makeChip (*b);
-            b->onClick = [this, i] { owner.kit.edit ([i, period = period] (dko::Kit& k) { k.applyAccentShape (i, period); if (k.accentAmount <= 0.0f) k.accentAmount = 0.6f; }); };
+            b->setClickingTogglesState (false);
+            b->onClick = [this, i] { applyShape (i, -1); };
             addAndMakeVisible (b);
         }
 
-        // Période des formes en valeurs de note : croche, noire, blanche.
+        // Période des formes en valeurs de note : croche, noire, blanche. Un clic redessine
+        // la forme choisie (Sinus si la courbe a été dessinée à la main) à cette période.
         const char* periods[] = { "1/8", "1/4", "1/2" };
         for (int i = 0; i < 3; ++i)
         {
@@ -908,48 +1086,78 @@ public:
             b->setClickingTogglesState (false);
             b->setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
             b->setTooltip (juce::String::fromUTF8 (i == 0 ? "Une forme par croche" : i == 1 ? "Une forme par noire (un temps)" : "Une forme par blanche (deux temps)"));
-            b->onClick = [this, i] { periodIndex = i; updatePeriod(); };
+            b->onClick = [this, i] { applyShape (-1, i == 0 ? 2 : i == 1 ? 4 : 8); };
             addAndMakeVisible (b);
         }
 
-        // Bouton à gauche de la grille : accentuation appliquée ou non.
+        // Bouton à gauche de la grille : accentuation appliquée ou non (toutes les pistes).
         theme::makeChip (onButton);
-        onButton.setTooltip (juce::String::fromUTF8 ("Appliquer l'accentuation (ou la couper sans perdre la courbe)"));
+        onButton.setTooltip (juce::String::fromUTF8 ("Appliquer l'accentuation (ou la couper partout sans perdre les courbes)"));
         onButton.onClick = [this] { owner.kit.edit ([] (dko::Kit& k) { k.accentOn = ! k.accentOn; }); };
         addAndMakeVisible (onButton);
 
-        setupMini (amount, 0.0, 1.0, 0.0, false, juce::String::fromUTF8 ("Intensité de l'accentuation (0 : sans effet)"));
-        widgets::setColour (amount, theme::accent);
+        setupMini (amount, 0.0, 1.0, 0.0, false, juce::String::fromUTF8 ("Intensité de l'accentuation de la piste (0 : sans effet)"));
         amount.onDragStart = [this] { owner.kit.beginGesture(); };
         amount.onValueChange = [this]
         {
             if (! syncing)
-                owner.kit.editQuiet ([v = (float) amount.getValue()] (dko::Kit& k) { k.accentAmount = v; });
+                editTrack ([v = (float) amount.getValue()] (dko::Track& t) { t.accentAmount = v; }, true);
         };
         addAndMakeVisible (amount);
-        updatePeriod();
     }
 
-    void updatePeriod()
+    int trackIndex() const
     {
-        const auto& k = owner.kit.get();
-        const auto beat = stepsPerBeat (k);
-        juce::ignoreUnused (k, beat);
-        period = periodIndex == 0 ? 2 : periodIndex == 1 ? 4 : 8;   // en doubles-croches
-        for (int i = 0; i < periodButtons.size(); ++i)
-            periodButtons[i]->setToggleState (i == periodIndex, juce::dontSendNotification);
+        const auto i = owner.kit.getSelectedTrack();
+        return juce::isPositiveAndBelow (i, (int) owner.kit.get().tracks.size()) ? i : -1;
+    }
+
+    void editTrack (std::function<void (dko::Track&)> f, bool quiet = false)
+    {
+        const auto i = trackIndex();
+        if (i < 0)
+            return;
+        auto g = [i, f] (dko::Kit& k) { f (k.tracks[(size_t) i]); };
+        if (quiet) owner.kit.editQuiet (g);
+        else       owner.kit.edit (g);
+    }
+
+    void applyShape (int shape, int period)
+    {
+        const auto i = trackIndex();
+        if (i < 0)
+            return;
+        const auto& t = owner.kit.get().tracks[(size_t) i];
+        const auto useShape = shape >= 0 ? shape : (t.accentShape >= 0 ? t.accentShape : 1);
+        const auto usePeriod = period > 0 ? period : t.accentPeriod;
+        editTrack ([useShape, usePeriod] (dko::Track& tr)
+        {
+            dko::Kit::applyAccentShape (tr, useShape, usePeriod);
+            if (tr.accentAmount <= 0.0f)
+                tr.accentAmount = 0.6f;
+        });
     }
 
     void sync()
     {
         syncing = true;
-        if (! amount.isMouseButtonDown())
-            amount.setValue (owner.kit.get().accentAmount, juce::dontSendNotification);
-        const auto on = owner.kit.get().accentOn;
+        const auto i = trackIndex();
+        const auto& k = owner.kit.get();
+        const auto* t = i >= 0 ? &k.tracks[(size_t) i] : nullptr;
+        if (t != nullptr && ! amount.isMouseButtonDown())
+            amount.setValue (t->accentAmount, juce::dontSendNotification);
+        widgets::setColour (amount, t != nullptr ? trackColour (*t) : theme::accent);
+        for (int s = 0; s < shapeButtons.size(); ++s)
+            shapeButtons[s]->setToggleState (t != nullptr && t->accentShape == s, juce::dontSendNotification);
+        for (int p = 0; p < periodButtons.size(); ++p)
+            periodButtons[p]->setToggleState (t != nullptr && t->accentPeriod == (p == 0 ? 2 : p == 1 ? 4 : 8), juce::dontSendNotification);
+        for (auto* b : shapeButtons) b->setEnabled (t != nullptr);
+        for (auto* b : periodButtons) b->setEnabled (t != nullptr);
+        amount.setEnabled (t != nullptr);
+        const auto on = k.accentOn;
         onButton.setButtonText (on ? "ON" : "OFF");
         onButton.setToggleState (on, juce::dontSendNotification);
         syncing = false;
-        updatePeriod();
         repaint();
     }
 
@@ -960,7 +1168,7 @@ public:
         // Une seule rangée, de gauche à droite, sans jamais se chevaucher : titre, formes,
         // période (bloc de trois boutons collés), puis l'intensité qui prend la place restante.
         auto top = getLocalBounds().withHeight (46).reduced (16, 10);
-        top.removeFromLeft (118);
+        top.removeFromLeft (150);
         for (auto* b : shapeButtons)
         {
             const auto w = juce::jmax (48, b->getBestWidthForHeight (26) + 8);
@@ -981,60 +1189,76 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& k = owner.kit.get();
+        const auto i = trackIndex();
+        const auto* t = i >= 0 ? &k.tracks[(size_t) i] : nullptr;
+        const auto colour = t != nullptr ? trackColour (*t) : theme::accent;
+
         g.setFont (theme::label());
         g.setColour (theme::textFaint);
-        g.drawText ("ACCENTUATION", 16, 10, 110, 26, juce::Justification::centredLeft);
+        g.drawText ("ACCENTUATION", 16, 6, 140, 18, juce::Justification::centredLeft);
         g.setFont (theme::body (11.0f));
+        g.setColour (t != nullptr ? colour : theme::textDim);
+        g.drawText (t != nullptr ? t->name : juce::String::fromUTF8 ("aucune piste"), 16, 22, 130, 18, juce::Justification::centredLeft, true);
         g.setColour (theme::textDim);
         g.drawText (juce::String::fromUTF8 ("Intensité"), amount.getX() - 62, amount.getY(), 58, amount.getHeight(), juce::Justification::centredRight);
 
         const auto area = curveArea();
         const auto length = k.patterns[(size_t) k.editPattern].length;
         const auto w = area.getWidth() / (float) length;
-        const auto dim = k.accentAmount <= 0.0f || ! k.accentOn;
+        const auto dim = t == nullptr || t->accentAmount <= 0.0f || ! k.accentOn || ! t->accentOn;
 
-        for (int i = 0; i < length; ++i)
+        for (int s = 0; s < length; ++s)
         {
-            auto col = juce::Rectangle<float> (area.getX() + w * (float) i, area.getY(), w, area.getHeight()).reduced (1.0f, 0.0f);
-            g.setColour ((i / stepsPerBeat (k)) % 2 == 0 ? theme::raised.withAlpha (0.5f) : theme::raised.withAlpha (0.35f));
+            auto col = juce::Rectangle<float> (area.getX() + w * (float) s, area.getY(), w, area.getHeight()).reduced (1.0f, 0.0f);
+            g.setColour ((s / stepsPerBeat (k)) % 2 == 0 ? theme::raised.withAlpha (0.5f) : theme::raised.withAlpha (0.35f));
             g.fillRect (col);
-            if (i == owner.playingStep)
+            if (s == owner.playingStep)
             {
                 g.setColour (theme::text.withAlpha (0.08f));
                 g.fillRect (col);
             }
         }
 
-        juce::Path curve;
-        for (int i = 0; i < length; ++i)
+        if (t == nullptr)
         {
-            const auto x = area.getX() + w * ((float) i + 0.5f);
-            const auto y = area.getBottom() - k.accent[(size_t) i] * area.getHeight();
-            if (i == 0) curve.startNewSubPath (area.getX(), y);
+            g.setColour (theme::textFaint);
+            g.setFont (theme::body (11.5f));
+            g.drawText (juce::String::fromUTF8 ("Choisissez une piste : chaque piste a sa propre courbe d'accentuation."),
+                        area.reduced (8.0f, 4.0f), juce::Justification::topLeft, true);
+            return;
+        }
+
+        juce::Path curve;
+        for (int s = 0; s < length; ++s)
+        {
+            const auto x = area.getX() + w * ((float) s + 0.5f);
+            const auto y = area.getBottom() - t->accent[(size_t) s] * area.getHeight();
+            if (s == 0) curve.startNewSubPath (area.getX(), y);
             curve.lineTo (x, y);
-            if (i == length - 1) curve.lineTo (area.getRight(), y);
+            if (s == length - 1) curve.lineTo (area.getRight(), y);
         }
         auto fill = curve;
         fill.lineTo (area.getRight(), area.getBottom());
         fill.lineTo (area.getX(), area.getBottom());
         fill.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (theme::accent.withAlpha (dim ? 0.05f : 0.25f), 0.0f, area.getY(), theme::accent.withAlpha (0.0f), 0.0f, area.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (colour.withAlpha (dim ? 0.05f : 0.25f), 0.0f, area.getY(), colour.withAlpha (0.0f), 0.0f, area.getBottom(), false));
         g.fillPath (fill);
-        g.setColour (dim ? theme::textFaint : theme::accent);
+        g.setColour (dim ? theme::textFaint : colour);
         g.strokePath (curve, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         if (dim)
         {
             g.setColour (theme::textFaint);
             g.setFont (theme::body (11.5f));
-            g.drawText (juce::String::fromUTF8 ("Dessinez la courbe à la souris, ou partez d'une forme ; montez l'intensité pour l'entendre."),
+            g.drawText (! t->accentOn ? juce::String::fromUTF8 ("Accentuation coupée pour cette piste (case « A » de sa ligne).")
+                                      : juce::String::fromUTF8 ("Dessinez la courbe à la souris, ou partez d'une forme ; montez l'intensité pour l'entendre."),
                         area.reduced (8.0f, 4.0f), juce::Justification::topLeft, true);
         }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (! curveArea().contains (e.position))
+        if (! curveArea().contains (e.position) || trackIndex() < 0)
             return;
         owner.kit.beginGesture();
         lastStep = -1;
@@ -1043,7 +1267,7 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (curveArea().expanded (0.0f, 30.0f).contains (e.getMouseDownPosition().toFloat()))
+        if (trackIndex() >= 0 && curveArea().expanded (0.0f, 30.0f).contains (e.getMouseDownPosition().toFloat()))
             draw (e.position);
     }
 
@@ -1057,17 +1281,18 @@ public:
         const auto from = lastStep < 0 ? step : lastStep;
         const auto fromValue = lastStep < 0 ? v : lastValue;
         // Remplit les cases sautées quand la souris va vite.
-        owner.kit.editQuiet ([step, v, from, fromValue] (dko::Kit& kk)
+        editTrack ([step, v, from, fromValue] (dko::Track& t)
         {
             const auto a = juce::jmin (from, step), b = juce::jmax (from, step);
             for (int s = a; s <= b; ++s)
             {
                 const auto u = b == a ? 1.0f : (float) (s - from) / (float) (step - from);
-                kk.accent[(size_t) s] = juce::jlimit (0.0f, 1.0f, fromValue + (v - fromValue) * u);
+                t.accent[(size_t) s] = juce::jlimit (0.0f, 1.0f, fromValue + (v - fromValue) * u);
             }
-            if (kk.accentAmount <= 0.0f)
-                kk.accentAmount = 0.6f;
-        });
+            t.accentShape = -1;               // dessinée à la main
+            if (t.accentAmount <= 0.0f)
+                t.accentAmount = 0.6f;
+        }, true);
         lastStep = step;
         lastValue = v;
     }
@@ -1076,7 +1301,7 @@ public:
     juce::OwnedArray<juce::TextButton> shapeButtons, periodButtons;
     juce::TextButton onButton { "ON" };
     juce::Slider amount;
-    int periodIndex = 1, period = 4, lastStep = -1;
+    int lastStep = -1;
     float lastValue = 0.0f;
     bool syncing = false;
 };
@@ -1367,7 +1592,8 @@ SequencerPage::Columns SequencerPage::columns() const
     c.filter = take (58, 6);
     c.vel    = take (34, 6);
     c.play   = take (32, 8);
-    c.sends  = take (62, 16);
+    c.sends  = take (62, 8);
+    c.acc    = take (20, 12);
 
     const auto right = getWidth() - 16;
     c.nudge  = { right - 34, right };
@@ -1388,8 +1614,26 @@ int SequencerPage::stepsPerPage() const
 
 void SequencerPage::selectPattern (int p)
 {
-    if (p != kit.get().editPattern && juce::isPositiveAndBelow (p, (int) kit.get().patterns.size()))
-        kit.editQuiet ([p] (dko::Kit& k) { k.editPattern = p; });
+    // Le pattern cliqué est affiché ET joué seul, même si un ordre de lecture existe :
+    // on peut le modifier sans réécouter les autres (l'ordre revient d'un clic dessus).
+    const auto& k0 = kit.get();
+    if (juce::isPositiveAndBelow (p, (int) k0.patterns.size()) && (p != k0.editPattern || (! k0.chain.empty() && ! k0.soloPattern)))
+    {
+        kit.editQuiet ([p] (dko::Kit& k) { k.editPattern = p; k.soloPattern = ! k.chain.empty(); });
+        engine.reanchor();
+    }
+    page = 0;
+    updateLengthBoxes();
+    repaint();
+}
+
+void SequencerPage::playChainFrom (int c)
+{
+    const auto& k0 = kit.get();
+    if (! juce::isPositiveAndBelow (c, (int) k0.chain.size()))
+        return;
+    kit.editQuiet ([c] (dko::Kit& k) { k.soloPattern = false; k.chainStart = c; k.editPattern = k.chain[(size_t) c]; });
+    engine.reanchor();
     page = 0;
     updateLengthBoxes();
     repaint();
@@ -1498,7 +1742,7 @@ void SequencerPage::timerCallback()
     {
         const auto& k = kit.get();
         const auto pos = k.locate (engine.getCurrentStep());
-        chain = k.chain.empty() ? -1 : pos.chainIndex;
+        chain = k.playsChain() ? pos.chainIndex : -1;
         if (pos.pattern == k.editPattern)
             step = pos.step;
     }
@@ -1642,7 +1886,7 @@ public:
             g.setFont (theme::body (11.0f));
             g.setColour (theme::textDim);
             g.drawFittedText (tracks.isEmpty() ? juce::String::fromUTF8 ("importé, non utilisé") : tracks.joinIntoString (", "),
-                              134, y, getWidth() - 146, 20, juce::Justification::centredLeft, 1, 0.8f);
+                              134, y, getWidth() - 146, 20, juce::Justification::centredLeft, 1, 1.0f);
             y += 22;
         }
     }
@@ -1673,7 +1917,7 @@ void SequencerPage::paint (juce::Graphics& g)
     const auto y = labels.getY(), h = labels.getHeight();
     const std::pair<juce::Range<int>, const char*> names[] = {
         { c.sound, "SON" }, { c.level, "NIV." }, { c.pan, "PAN" }, { c.env, "ENV." }, { c.pitch, "HAUT." }, { c.tone, "TON" },
-        { c.filter, "FILTRE" }, { c.vel, "VÉLO." }, { c.play, "LECT." }, { c.sends, "ENVOIS" }, { c.groove, "GROOVE" }, { c.nudge, "DÉCAL." } };
+        { c.filter, "FILTRE" }, { c.vel, "VÉLO." }, { c.play, "LECT." }, { c.sends, "ENVOIS" }, { c.acc, "ACC." }, { c.groove, "GROOVE" }, { c.nudge, "DÉCAL." } };
     for (auto& [range, text] : names)
         g.drawText (juce::String::fromUTF8 (text), range.getStart() - 6, y, range.getLength() + 12, h, juce::Justification::centred, false);
 

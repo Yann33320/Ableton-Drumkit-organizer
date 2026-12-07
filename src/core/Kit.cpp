@@ -56,6 +56,23 @@ namespace
     }
 }
 
+juce::String filterTypeName (int type)
+{
+    static const char* names[] = { "SVF", "MS2", "DFM", "PRD", "Diode" };
+    return names[juce::jlimit (0, numFilterTypes - 1, type)];
+}
+
+juce::String filterTypeDescription (int type)
+{
+    static const char* texts[] = {
+        u8"Propre et transparent : sculpte le son sans le colorer (couper le bas d'un hat, le haut d'un kick).",
+        u8"Sallen-Key façon MS-20 : la résonance est écrêtée en douceur, grain et mordant. Idéal snares, hats, breaks.",
+        u8"Saturation réinjectée, progressive et chaude : épaissit kicks et toms en gardant la dynamique.",
+        u8"Filtre en échelle (ladder) : résonance forte jusqu'à l'auto-oscillation. Balayages épais, effets « zap ».",
+        u8"Échelle à diodes façon 303 : acide, agressif, plus sale. Hats et percussions métalliques." };
+    return juce::String::fromUTF8 (texts[juce::jlimit (0, numFilterTypes - 1, type)]);
+}
+
 float Track::stepAt (int pattern, int step) const
 {
     if (! juce::isPositiveAndBelow (pattern, (int) steps.size()) || ! juce::isPositiveAndBelow (step, Kit::maxSteps))
@@ -162,7 +179,6 @@ Kit Kit::makeDefault()
 {
     Kit k;
     k.patterns.push_back ({});
-    k.accent.assign ((size_t) maxSteps, 1.0f);
 
     // Noms et catégories (couleurs) d'un kit classique ; aucun son chargé.
     const std::pair<const char*, int> names[] = {
@@ -174,6 +190,8 @@ Kit Kit::makeDefault()
 
     // HH fermé et HH ouvert se coupent l'un l'autre, comme sur une vraie charleston.
     k.tracks[4].choke = k.tracks[5].choke = 1;
+    // 808 : une seule voix (les queues superposées baveraient et monteraient le volume).
+    k.tracks[7].voices = 1;
     return k;
 }
 
@@ -183,7 +201,7 @@ Track& Kit::addTrack (const juce::String& n, int category)
     t.id = nextId++;
     t.name = n.isNotEmpty() ? n : "Piste " + juce::String ((int) tracks.size() + 1);
     t.category = category;
-    t.note = juce::jlimit (0, 127, 36 + (int) tracks.size());
+    t.note = juce::jlimit (0, 127, 60 + (int) tracks.size());   // Do 3 (C3) dans Ableton, puis au-dessus
     t.fitPatterns (patterns.size());
     tracks.push_back (std::move (t));
     return tracks.back();
@@ -248,6 +266,7 @@ void Kit::removePattern (int index)
         if (p != index)
             c.push_back (p > index ? p - 1 : p);
     chain = std::move (c);
+    chainStart = juce::jlimit (0, juce::jmax (0, (int) chain.size() - 1), chainStart);
     editPattern = juce::jlimit (0, (int) patterns.size() - 1, editPattern > index ? editPattern - 1 : editPattern);
 }
 
@@ -264,7 +283,7 @@ int Kit::totalSteps() const
     if (patterns.empty())
         return 16;
 
-    if (chain.empty())
+    if (! playsChain())
         return patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, editPattern)].length;
 
     int total = 0;
@@ -273,16 +292,28 @@ int Kit::totalSteps() const
     return juce::jmax (1, total);
 }
 
+int Kit::chainOffset() const
+{
+    if (! playsChain())
+        return 0;
+    int offset = 0;
+    for (int i = 0; i < juce::jmin (chainStart, (int) chain.size()); ++i)
+        offset += patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, chain[(size_t) i])].length;
+    return offset;
+}
+
 Kit::Position Kit::locate (juce::int64 absoluteStep) const
 {
     Position pos;
     if (patterns.empty())
         return pos;
 
+    // Lecture depuis un pattern de l'ordre de lecture : le tour commence à chainStart.
+    absoluteStep += chainOffset();
     const auto total = (juce::int64) totalSteps();
     auto s = (int) (((absoluteStep % total) + total) % total);
 
-    if (chain.empty())
+    if (! playsChain())
     {
         pos.pattern = juce::jlimit (0, (int) patterns.size() - 1, editPattern);
         pos.step = s;
@@ -306,15 +337,18 @@ Kit::Position Kit::locate (juce::int64 absoluteStep) const
     return pos;
 }
 
-float Kit::accentAt (int step) const
+float Kit::accentAt (const Track& t, int step) const
 {
-    if (! accentOn || accentAmount <= 0.0f || ! juce::isPositiveAndBelow (step, (int) accent.size()))
+    if (! accentOn || ! t.accentOn || t.accentAmount <= 0.0f || ! juce::isPositiveAndBelow (step, (int) t.accent.size()))
         return 1.0f;
-    return 1.0f - accentAmount * (1.0f - accent[(size_t) step]);
+    return 1.0f - t.accentAmount * (1.0f - t.accent[(size_t) step]);
 }
 
-void Kit::applyAccentShape (int shape, int period)
+void Kit::applyAccentShape (Track& t, int shape, int period)
 {
+    auto& accent = t.accent;
+    t.accentShape = shape;
+    t.accentPeriod = period;
     accent.assign ((size_t) maxSteps, 1.0f);
     period = juce::jmax (2, period);
 
@@ -491,9 +525,9 @@ juce::ValueTree Kit::toTree() const
     root.setProperty ("beatUnit", beatUnit, nullptr);
     root.setProperty ("editPattern", editPattern, nullptr);
     root.setProperty ("nextId", nextId, nullptr);
-    root.setProperty ("accent", floatsToString (accent), nullptr);
-    root.setProperty ("accentAmount", accentAmount, nullptr);
     root.setProperty ("accentOn", accentOn, nullptr);
+    root.setProperty ("soloPattern", soloPattern, nullptr);
+    root.setProperty ("chainStart", chainStart, nullptr);
     root.setProperty ("tuning", tuning, nullptr);
 
     juce::StringArray c;
@@ -541,6 +575,16 @@ juce::ValueTree Kit::toTree() const
         }
         tr.setProperty ("tone", t.tone, nullptr);
         tr.setProperty ("filter", t.filter, nullptr);
+        tr.setProperty ("filterType", t.filterType, nullptr);
+        tr.setProperty ("drive", t.drive, nullptr);
+        tr.setProperty ("resonance", t.resonance, nullptr);
+        tr.setProperty ("keepLow", t.keepLow, nullptr);
+        tr.setProperty ("voices", t.voices, nullptr);
+        tr.setProperty ("accent", floatsToString (t.accent), nullptr);
+        tr.setProperty ("accentAmount", t.accentAmount, nullptr);
+        tr.setProperty ("accentOn", t.accentOn, nullptr);
+        tr.setProperty ("accentShape", t.accentShape, nullptr);
+        tr.setProperty ("accentPeriod", t.accentPeriod, nullptr);
         tr.setProperty ("velSens", t.velSens, nullptr);
         tr.setProperty ("reverse", t.reverse, nullptr);
         tr.setProperty ("choke", t.choke, nullptr);
@@ -623,9 +667,11 @@ Kit Kit::fromTree (const juce::ValueTree& root)
     k.beatsPerBar = juce::jlimit (1, 16, (int) root.getProperty ("beatsPerBar", 4));
     k.beatUnit = (int) root.getProperty ("beatUnit", 4) == 8 ? 8 : 4;
     k.nextId = juce::jmax (1, (int) root.getProperty ("nextId", 1));
-    k.accent = stringToFloats (root.getProperty ("accent").toString(), 1.0f);
-    k.accentAmount = juce::jlimit (0.0f, 1.0f, (float) root.getProperty ("accentAmount", 0.0f));
+    // Avant la 3.2.1, une seule courbe d'accentuation pour tout le kit : chaque piste en reçoit une copie.
+    const auto oldAccent = stringToFloats (root.getProperty ("accent").toString(), 1.0f);
+    const auto oldAmount = juce::jlimit (0.0f, 1.0f, (float) root.getProperty ("accentAmount", 0.0f));
     k.accentOn = (bool) root.getProperty ("accentOn", true);
+    k.soloPattern = (bool) root.getProperty ("soloPattern", false);
     k.tuning = juce::jlimit (400.0f, 480.0f, (float) root.getProperty ("tuning", 440.0f));
 
     for (auto gr : root.getChildWithName ("Grooves"))
@@ -652,6 +698,7 @@ Kit Kit::fromTree (const juce::ValueTree& root)
             k.chain.push_back (c.getIntValue());
 
     k.editPattern = juce::jlimit (0, (int) k.patterns.size() - 1, (int) root.getProperty ("editPattern", 0));
+    k.chainStart = juce::jlimit (0, juce::jmax (0, (int) k.chain.size() - 1), (int) root.getProperty ("chainStart", 0));
 
     for (auto tr : root.getChildWithName ("Tracks"))
     {
@@ -685,6 +732,24 @@ Kit Kit::fromTree (const juce::ValueTree& root)
         }
         t.tone = juce::jlimit (-1.0f, 1.0f, (float) tr.getProperty ("tone", 0.0f));
         t.filter = juce::jlimit (-1.0f, 1.0f, (float) tr.getProperty ("filter", 0.0f));
+        t.filterType = juce::jlimit (0, numFilterTypes - 1, (int) tr.getProperty ("filterType", 0));
+        t.drive = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("drive", 0.0f));
+        t.resonance = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("resonance", 0.2f));
+        t.keepLow = (bool) tr.getProperty ("keepLow", true);
+        t.voices = juce::jlimit (1, 8, (int) tr.getProperty ("voices", t.category == 8 ? 1 : 4));
+        if (tr.hasProperty ("accent"))
+        {
+            t.accent = stringToFloats (tr.getProperty ("accent").toString(), 1.0f);
+            t.accentAmount = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("accentAmount", 0.0f));
+        }
+        else
+        {
+            t.accent = oldAccent;
+            t.accentAmount = oldAmount;
+        }
+        t.accentOn = (bool) tr.getProperty ("accentOn", true);
+        t.accentShape = juce::jlimit (-1, 4, (int) tr.getProperty ("accentShape", -1));
+        t.accentPeriod = juce::jlimit (2, 8, (int) tr.getProperty ("accentPeriod", 4));
         t.velSens = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("velSens", 0.5f));
         t.reverse = (bool) tr.getProperty ("reverse", false);
         t.choke = juce::jlimit (0, 4, (int) tr.getProperty ("choke", 0));
@@ -776,10 +841,14 @@ juce::MidiMessageSequence Kit::toMidi (int track) const
     constexpr double ticksPerStep = 240.0;
     juce::MidiMessageSequence seq;
 
-    const auto total = totalSteps();
+    // L'export reprend toujours l'ordre de lecture complet (ou le pattern affiché s'il est vide).
+    auto full = *this;
+    full.soloPattern = false;
+    full.chainStart = 0;
+    const auto total = full.totalSteps();
     for (int s = 0; s < total; ++s)
     {
-        const auto pos = locate (s);
+        const auto pos = full.locate (s);
         for (int i = 0; i < (int) tracks.size(); ++i)
         {
             if (track >= 0 && i != track)
@@ -791,7 +860,7 @@ juce::MidiMessageSequence Kit::toMidi (int track) const
                 continue;
 
             const auto timing = timingOf (t, s, tempo);
-            const auto vel = juce::jlimit (1, 127, juce::roundToInt (127.0f * v * accentAt (pos.step) * timing.velocity));
+            const auto vel = juce::jlimit (1, 127, juce::roundToInt (127.0f * v * accentAt (t, pos.step) * timing.velocity));
             const auto start = juce::jmax (0.0, ((double) s + timing.offset) * ticksPerStep);
             const auto rolls = t.rollAt (pos.pattern, pos.step);
             // Clip d'une seule piste : joué par un Simpler, dont la note de base est Do 3 (60) ;
@@ -822,7 +891,9 @@ juce::MemoryBlock Kit::toMidiFile (int track) const
 
     auto notes = toMidi (track);
     // Fin du clip calée sur la longueur exacte, pour qu'Ableton boucle juste.
-    meta.addEvent (juce::MidiMessage::endOfTrack(), (double) totalSteps() * 240.0);
+    auto full = *this;
+    full.soloPattern = false;
+    meta.addEvent (juce::MidiMessage::endOfTrack(), (double) full.totalSteps() * 240.0);
 
     if (juce::isPositiveAndBelow (track, (int) tracks.size()))
         meta.addEvent (juce::MidiMessage::textMetaEvent (3, tracks[(size_t) track].name), 0.0);

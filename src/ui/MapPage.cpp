@@ -5,11 +5,12 @@ using namespace dko;
 namespace
 {
     constexpr int playIdBase   = 700000;
-    constexpr int sideWidth    = 300;
+    constexpr int sideWidth    = 150;     // 3.2.1 : volet réduit de moitié, seulement les sons similaires
     constexpr int chipHeight   = 24;
     constexpr int minChipWidth = 104;
     constexpr int numSimilar   = 10;
     constexpr float maxZoom    = 40.0f;
+    constexpr float minZoom    = 0.45f;   // 3.2.1 : on peut dézoomer au-delà de la carte entière
     constexpr double hoverSeconds = 0.22;
 
     double now()   { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
@@ -25,6 +26,14 @@ MapPage::Chip::Chip (MapPage& o, int c) : juce::Button (Category::name (c)), own
 {
     setClickingTogglesState (false);
     setTooltip (juce::String::fromUTF8 ("Clic : n'afficher que cette famille (plusieurs possibles) · nouveau clic : l'enlever"));
+}
+
+void MapPage::Chip::clicked (const juce::ModifierKeys& mods)
+{
+    // Aucune choisie : tout est affiché. Clic gauche : choisir / enlever ; clic droit : seulement enlever.
+    auto& picked = owner.pickedCategories[(size_t) category];
+    picked = mods.isPopupMenu() ? false : ! picked;
+    owner.updateFilters();
 }
 
 void MapPage::Chip::paintButton (juce::Graphics& g, bool over, bool)
@@ -51,13 +60,7 @@ MapPage::MapPage (AppState& s) : state (s)
 {
     for (int c = 0; c < Category::count; ++c)
     {
-        auto* chip = chips.add (new Chip (*this, c));
-        chip->onClick = [this, c]
-        {
-            // Aucune choisie : tout est affiché. Clic : seulement celle-ci (et les autres choisies).
-            pickedCategories[(size_t) c] = ! pickedCategories[(size_t) c];
-            updateFilters();
-        };
+        auto* chip = chips.add (new Chip (*this, c));   // clic gauche / droit : voir Chip::clicked
         chip->setTriggeredOnMouseDown (false);
         addAndMakeVisible (chip);
     }
@@ -74,25 +77,22 @@ MapPage::MapPage (AppState& s) : state (s)
     search.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Rechercher un nom…"), theme::textDim);
     search.setFont (theme::body (13.0f));
     search.onTextChange = [this] { updateFilters(); };
-    search.onEscapeKey = [this] { search.clear(); updateFilters(); };
+    // Échap : efface et quitte la recherche ; Entrée : garde la recherche et rend la main à la carte.
+    search.onEscapeKey = [this] { search.clear(); updateFilters(); leaveSearch(); };
+    search.onReturnKey = [this] { leaveSearch(); };
+    search.setIndents (14, 0);
+    search.setJustification (juce::Justification::centredLeft);
     addAndMakeVisible (search);
 
     onlyLibrary.setTooltip (juce::String::fromUTF8 ("N'affiche que les sons gardés pour la bibliothèque propre (sans les doublons écartés)"));
     onlyLibrary.onClick = [this] { updateFilters(); };
     addAndMakeVisible (onlyLibrary);
 
-    theme::makePrimary (playButton);
-    playButton.onClick = [this] { playSound (selected); };
     sortButton.setTooltip (juce::String::fromUTF8 ("Ouvre la page Tri sur la catégorie de ce son, pour la corriger si besoin"));
-    addChildComponent (playButton);
 
     zoomIn.setTooltip ("Zoomer (ou molette)");
     zoomOut.setTooltip (juce::String::fromUTF8 ("Dézoomer (ou molette)"));
     zoomFit.setTooltip (juce::String::fromUTF8 ("Revenir à la carte entière (ou double-clic dans le vide)"));
-    theme::makeSolid (toTrackButton);
-    toTrackButton.setTooltip (juce::String::fromUTF8 ("Mettre ce son sur la piste choisie (ou cliquez la flèche d'une piste)"));
-    toTrackButton.onClick = [this] { if (kit != nullptr) assignToTrack (kit->getSelectedTrack()); };
-    addChildComponent (toTrackButton);
 
     theme::makeChip (favouritesChip);
     favouritesChip.setClickingTogglesState (false);
@@ -112,25 +112,9 @@ MapPage::MapPage (AppState& s) : state (s)
     zoomOut.onClick = [this] { canvas.zoomBy (1.0f / 1.6f, canvas.getLocalBounds().getCentre().toFloat()); };
     zoomFit.onClick = [this] { canvas.resetView(); };
 
-    for (auto* b : { &discButton, &globeButton })
-    {
-        theme::makeChip (*b);
-        b->setClickingTogglesState (false);
-        addAndMakeVisible (*b);
-    }
-    discButton.setTooltip ("Carte en disque");
-    globeButton.setTooltip ("Carte en globe 3D : glissez pour la faire tourner (clic droit ou dans le vide)");
-    discButton.setToggleState (true, juce::dontSendNotification);
-    const auto setGlobe = [this] (bool on)
-    {
-        canvas.setGlobe (on);
-        discButton.setToggleState (! on, juce::dontSendNotification);
-        globeButton.setToggleState (on, juce::dontSendNotification);
-    };
-    discButton.onClick = [setGlobe] { setGlobe (false); };
-    globeButton.onClick = [setGlobe] { setGlobe (true); };
-
-
+    // Disque / Globe : un seul interrupteur à glissière (la pastille glisse d'un côté à l'autre).
+    viewSwitch.onChange = [this] (bool globeOn) { canvas.setGlobe (globeOn); };
+    addAndMakeVisible (viewSwitch);
 
     addAndMakeVisible (canvas);
     addAndMakeVisible (similar);
@@ -140,6 +124,7 @@ MapPage::MapPage (AppState& s) : state (s)
     addAndMakeVisible (simBar);
 
     state.addChangeListener (this);
+    addMouseListener (this, true);
 }
 
 MapPage::~MapPage()
@@ -174,6 +159,27 @@ void MapPage::assignToTrack (int track)
     kit->selectTrack (track);
     if (onAssigned)
         onAssigned (track);
+}
+
+void MapPage::leaveSearch()
+{
+    // Le clavier revient à la fenêtre principale : flèches (similarité), Espace, raccourcis.
+    if (! search.hasKeyboardFocus (true))
+        return;
+    for (auto* p = getParentComponent(); p != nullptr; p = p->getParentComponent())
+        if (p->getWantsKeyboardFocus())
+        {
+            p->grabKeyboardFocus();
+            return;
+        }
+    search.giveAwayKeyboardFocus();
+}
+
+void MapPage::mouseDown (const juce::MouseEvent& e)
+{
+    // Un clic n'importe où ailleurs que dans la barre de recherche la quitte.
+    if (e.eventComponent != &search)
+        leaveSearch();
 }
 
 bool MapPage::keyPressed (const juce::KeyPress& key)
@@ -412,7 +418,6 @@ void MapPage::updateSelectionButtons()
     simBar.heart.setToggleState (fav, juce::dontSendNotification);
     simBar.heart.icon = fav ? 11 : 10;
     simBar.heart.repaint();
-    toTrackButton.setVisible (has && kit != nullptr);
     if (onSelectionColour)
         onSelectionColour (has ? colourOf (selected) : juce::Colours::transparentBlack);
     simBar.repaint();
@@ -544,21 +549,14 @@ void MapPage::resized()
     zoomFit.setBounds (z.removeFromTop (38));
 
     // Interrupteur Disque / Globe : tout petit, en haut à droite, dans le cadre de la carte.
-    auto sw = juce::Rectangle<int> (canvas.getRight() - 12 - 116, canvas.getY() + 12, 116, 22);
-    discButton.setBounds (sw.removeFromLeft (58));
-    globeButton.setBounds (sw);
-    discButton.toFront (false);
-    globeButton.toFront (false);
+    viewSwitch.setBounds (canvas.getRight() - 12 - 128, canvas.getY() + 12, 128, 22);
+    viewSwitch.toFront (false);
 
     // Similarité : en bas de la carte, séparée du zoom.
     simBar.setBounds (canvas.getBounds().reduced (20, 16).removeFromBottom (54).withTrimmedRight (52));
 
-    auto s = side.reduced (18, 18);
-    info = s.removeFromTop (selected >= 0 ? 214 : 110);
-    playButton.setVisible (selected >= 0);
-    playButton.setBounds (info.withTrimmedTop (info.getHeight() - 44).removeFromLeft (130));
-    toTrackButton.setBounds (info.withTrimmedTop (info.getHeight() - 44).withTrimmedLeft (140).removeFromLeft (110));
-    s.removeFromTop (14);
+    auto s = side.reduced (12, 18);
+    info = {};
     similarHeader = s.removeFromTop (28);
     similar.setBounds (s.removeFromTop (juce::jmin (s.getHeight(), SimilarList::rowHeight * numSimilar)));
 }
@@ -573,48 +571,22 @@ void MapPage::paint (juce::Graphics& g)
     // Panneau de droite : posé sur le fond, séparé par une fine ligne.
     theme::drawLine (g, side.toFloat(), true);
 
-    auto in = info;
-    if (selected >= 0 && results != nullptr)
+    // Volet de droite : seulement les sons similaires (nom, couleur, pourcentage).
+    g.setFont (theme::label());
+    g.setColour (theme::textDim);
+    g.drawText (juce::String::fromUTF8 ("SIMILAIRES"), similarHeader, juce::Justification::centredLeft);
+    if (selected < 0 || results == nullptr)
     {
-        const auto& s = results->sounds[(size_t) selected];
-        theme::drawPill (g, (float) in.getX(), (float) in.getY() + 12.0f, colourOf (selected), Category::name (categories[(size_t) selected]));
-        in.removeFromTop (30);
-        g.setColour (theme::text);
-        g.setFont (theme::title (24.0f));
-        g.drawFittedText (s.getName(), in.removeFromTop (34), juce::Justification::centredLeft, 1);
-
-        g.setFont (theme::mono (11.5f));
-        g.setColour (theme::textDim);
-        const auto kit = juce::File (state.kitOf (selected)).getFileName();
-        const auto genre = state.genreOfKit (state.kitOf (selected));
-        g.drawFittedText (kit + (genre.isNotEmpty() ? "  ·  " + genre : juce::String()), in.removeFromTop (18), juce::Justification::centredLeft, 1);
-        g.drawFittedText (theme::formatSeconds (s.duration) + "  ·  " + s.format + "  ·  " + theme::formatBytes (s.fileSize),
-                          in.removeFromTop (18), juce::Justification::centredLeft, 1);
-
-        g.setFont (theme::body (11.0f));
-        g.drawText (juce::String::fromUTF8 ("Glissez le point vers Ableton pour l'utiliser seul."), info.withTrimmedTop (info.getHeight() - 70).withHeight (20),
-                    juce::Justification::centredLeft);
-
-        g.setFont (theme::label());
-        g.setColour (theme::textDim);
-        g.drawText (juce::String::fromUTF8 ("SONS SIMILAIRES"), similarHeader, juce::Justification::centredLeft);
-        if (neighbours.empty())
-        {
-            g.setColour (theme::textDim);
-            g.setFont (theme::body (12.0f));
-            g.drawText (juce::String::fromUTF8 ("Aucun son comparable."), similarHeader.translated (0, 28), juce::Justification::centredLeft);
-        }
+        g.setColour (theme::textFaint);
+        g.setFont (theme::body (11.5f));
+        g.drawFittedText (juce::String::fromUTF8 ("Cliquez un point pour voir les sons qui lui ressemblent."),
+                          similarHeader.translated (0, 28).withHeight (60), juce::Justification::topLeft, 4, 1.0f);
     }
-    else
+    else if (neighbours.empty())
     {
-        g.setColour (theme::text);
-        g.setFont (theme::bold (14.0f));
-        g.drawText ("Explorer vos sons", in.removeFromTop (24), juce::Justification::centredLeft);
         g.setColour (theme::textDim);
-        g.setFont (theme::body (12.5f));
-        g.drawFittedText (juce::String::fromUTF8 ("Chaque point est un son. Plus deux points sont proches, plus les sons se ressemblent. "
-                                                  "Cliquez un point pour l'écouter et voir ses voisins ; glissez-le vers Ableton pour l'utiliser."),
-                          in, juce::Justification::topLeft, 5);
+        g.setFont (theme::body (11.5f));
+        g.drawText (juce::String::fromUTF8 ("Aucun son comparable."), similarHeader.translated (0, 28), juce::Justification::centredLeft);
     }
 }
 
@@ -701,7 +673,7 @@ float MapPage::Canvas::dotRadius() const
 
 void MapPage::Canvas::centreOn (juce::Point<float> p, float newZoom)
 {
-    zoom = juce::jlimit (1.0f, maxZoom, juce::jmax (zoom, newZoom));
+    zoom = juce::jlimit (minZoom, maxZoom, juce::jmax (zoom, newZoom));
     centre = p;
     if (globe)
     {
@@ -718,17 +690,17 @@ void MapPage::Canvas::zoomBy (float factor, juce::Point<float> around)
 {
     if (globe)
     {
-        zoom = juce::jlimit (1.0f, 6.0f, zoom * factor);
+        zoom = juce::jlimit (minZoom, 6.0f, zoom * factor);
         invalidate();
         return;
     }
     const auto before = toMap (around);
-    zoom = juce::jlimit (1.0f, maxZoom, zoom * factor);
+    zoom = juce::jlimit (minZoom, maxZoom, zoom * factor);
     const auto after = toMap (around);
     centre += before - after;
 
     if (zoom <= 1.0f)
-        centre = { 0.5f, 0.5f };
+        centre = { 0.5f, 0.5f };    // carte entière ou plus loin : toujours centrée
 
     invalidate();
 }
@@ -740,12 +712,16 @@ int MapPage::Canvas::soundAt (juce::Point<float> screen) const
 
     const auto& pts = owner.map->points;
     const auto reach = juce::jmax (8.0f, dotRadius() + 4.0f);
-    auto best = reach * reach;
+    // Recherche en cours : seuls les sons trouvés répondent, et le plus proche est choisi où qu'il soit.
+    const auto searching = owner.searching;
+    auto best = searching ? std::numeric_limits<float>::max() : reach * reach;
     int found = -1;
 
     for (int i = 0; i < (int) pts.size(); ++i)
     {
         if (lodFade (i) <= 0.0f || ! isFront (i))
+            continue;
+        if (searching && owner.matches[(size_t) i] == 0)
             continue;
 
         const auto p = toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y });
@@ -776,7 +752,7 @@ float MapPage::Canvas::lodFade (int i) const
 
 void MapPage::Canvas::rebuildCache()
 {
-    lodKeep = owner.numVisible > 0 ? (float) pointBudget * zoom * zoom / (float) owner.numVisible : 1.0f;
+    lodKeep = owner.numVisible > 0 ? (float) pointBudget * juce::jmax (1.0f, zoom * zoom) / (float) owner.numVisible : 1.0f;
 
     const auto scale = juce::jmax (1.0f, (float) juce::Component::getApproximateScaleFactorForComponent (this));
     const auto w = juce::jmax (1, juce::roundToInt (getWidth() * scale)), h = juce::jmax (1, juce::roundToInt (getHeight() * scale));
@@ -858,7 +834,7 @@ void MapPage::Canvas::rebuildCache()
 
     if (pts.size() < 30000)
     {
-        const auto haze = juce::jmax (14.0f, r * 9.0f);
+        const auto haze = juce::jlimit (8.0f, 20.0f, r * 6.0f);   // brume : même aspect avec peu ou beaucoup de points
         for (int i = 0; i < (int) pts.size(); ++i)
         {
             const auto fade = lodFade (i);
@@ -889,8 +865,10 @@ void MapPage::Canvas::rebuildCache()
 
             if (pass == 0)
             {
-                g.setColour (c.withAlpha (dimmed ? 0.02f : 0.10f));
-                g.fillEllipse (p.x - r * 2.4f, p.y - r * 2.4f, r * 4.8f, r * 4.8f);
+                // Halo fin, proportionnel au point (3.2.1 : n'épaissit plus quand il y a peu de sons).
+                const auto halo = juce::jmin (r * 1.7f, r + 3.0f);
+                g.setColour (c.withAlpha (dimmed ? 0.02f : 0.12f));
+                g.fillEllipse (p.x - halo, p.y - halo, halo * 2.0f, halo * 2.0f);
             }
             else
             {
@@ -952,13 +930,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         if (depthOf (padCentre) <= 0.0f)
             continue;
         if (tracksOnMap)
-        {
-            const auto p = toScreen (padCentre);
-            g.setFont (theme::bold (11.0f));
-            g.setColour (theme::categoryColour (category).withAlpha (0.55f));
-            g.drawText (Category::name (category), juce::Rectangle<float> (p.x - 70.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centred, false);
-            continue;
-        }
+            continue;                 // 3.2.1 : plus de noms de catégories écrits sur la carte
         const auto p = toScreen (padCentre);
         if (! area.reduced (4.0f).contains (p))
             continue;
@@ -969,9 +941,6 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         g.fillEllipse (p.x - 6.0f, p.y - 6.0f, 12.0f, 12.0f);
         g.setColour (theme::text);
         g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
-        g.setFont (theme::bold (12.5f));
-        g.setColour (theme::text.withAlpha (0.92f));
-        g.drawText (Category::name (category), juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
     }
     const auto reduce = owner.state.getSettings().reduceAnimations;
     const auto pointOf = [&] (int i) { return toScreen ({ pts[(size_t) i].x, pts[(size_t) i].y }); };
@@ -1055,19 +1024,6 @@ void MapPage::Canvas::paint (juce::Graphics& g)
             g.drawEllipse (p.x - wave, p.y - wave, wave * 2.0f, wave * 2.0f, 1.5f);
         }
 
-        // Étiquette du nom.
-        const auto name = nameOf (*results, owner.hovered);
-        g.setFont (theme::mono (11.0f));
-        const auto w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), name) + 16.0f;
-        auto label = juce::Rectangle<float> (p.x + 12.0f, p.y - 26.0f, w, 20.0f);
-        if (label.getRight() > area.getRight() - 4.0f)
-            label.setX (p.x - 12.0f - w);
-        g.setColour (theme::raised.withAlpha (0.95f));
-        g.fillRoundedRectangle (label, theme::smallRadius);
-        g.setColour (c.withAlpha (0.6f));
-        g.drawRoundedRectangle (label.reduced (0.5f), theme::smallRadius, 1.0f);
-        g.setColour (theme::text);
-        g.drawText (name, label, juce::Justification::centred);
     }
 
     // Historique : constellation qui relie les sons visités, numérotés dans l'ordre.
@@ -1123,9 +1079,22 @@ void MapPage::Canvas::paint (juce::Graphics& g)
             g.fillEllipse (p.x - 5.5f, p.y - 5.5f, 11.0f, 11.0f);
             g.setColour (theme::text);
             g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
-            g.setFont (theme::bold (12.5f));
-            g.drawText (t.name, juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
         }
+    }
+
+    // Son choisi : son nom, en petit, en haut au milieu de la carte (même ligne que Disque / Globe).
+    if (juce::isPositiveAndBelow (owner.selected, (int) results->sounds.size()))
+    {
+        const auto sound = owner.previewed >= 0 ? owner.previewed : owner.selected;
+        const auto name = nameOf (*results, sound);
+        g.setFont (theme::body (12.0f));
+        const auto w = juce::jmin (area.getWidth() * 0.5f, juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), name) + 30.0f);
+        const auto label = juce::Rectangle<float> (area.getCentreX() - w * 0.5f, 12.0f, w, 22.0f);
+        g.setColour (theme::raised.withAlpha (0.85f));
+        g.fillRoundedRectangle (label, 11.0f);
+        theme::drawLed (g, { label.getX() + 12.0f, label.getCentreY() }, owner.colourOf (sound), true, 7.0f);
+        g.setColour (theme::text);
+        g.drawText (name, label.withTrimmedLeft (22.0f).withTrimmedRight (8.0f), juce::Justification::centred, true);
     }
 }
 
@@ -1160,6 +1129,7 @@ void MapPage::Canvas::mouseExit (const juce::MouseEvent&)
 
 void MapPage::Canvas::mouseDown (const juce::MouseEvent& e)
 {
+
     // Clic droit : navigation seulement (déplacer la carte ou tourner le globe), les points sont ignorés.
     navigating = e.mods.isPopupMenu();
     downSound = navigating ? -1 : soundAt (e.position);
@@ -1203,7 +1173,13 @@ void MapPage::Canvas::mouseUp (const juce::MouseEvent& e)
         setMouseCursor (juce::MouseCursor::NormalCursor);
 
     if (! navigating && ! dragging && ! draggedOut && downSound >= 0 && e.getDistanceFromDragStart() < 5)
+    {
         owner.select (downSound, true);
+        // Recherche : le son trouvé le plus proche peut être loin du clic ; la carte s'y déplace.
+        const auto p = toScreen ({ owner.map->points[(size_t) downSound].x, owner.map->points[(size_t) downSound].y });
+        if (! getLocalBounds().toFloat().reduced (20.0f).contains (p))
+            centreOn ({ owner.map->points[(size_t) downSound].x, owner.map->points[(size_t) downSound].y }, zoom);
+    }
 
     dragging = draggedOut = navigating = false;
     downSound = -1;
@@ -1250,23 +1226,16 @@ void MapPage::SimilarList::paint (juce::Graphics& g)
 
         theme::drawLed (g, { r.getX() + 10.0f, r.getCentreY() }, owner.colourOf (nb.index), true, 8.0f);
 
-        auto text = r.withTrimmedLeft (26.0f).withTrimmedRight (6.0f);
-        g.setFont (theme::mono (11.5f));
+        auto text = r.withTrimmedLeft (22.0f).withTrimmedRight (4.0f);
+        g.setFont (theme::mono (11.0f));
         g.setColour (playing ? theme::accent : theme::textDim);
-        g.drawText (juce::String (juce::roundToInt (nb.percent)) + " %", text.removeFromRight (40.0f), juce::Justification::centredRight);
+        g.drawText (juce::String (juce::roundToInt (nb.percent)) + " %", text.removeFromRight (36.0f), juce::Justification::centredRight);
+        text.removeFromRight (4.0f);
 
-        // Petite barre de ressemblance.
-        auto barArea = text.removeFromRight (juce::jmin (90.0f, text.getWidth() * 0.4f)).withSizeKeepingCentre (juce::jmin (90.0f, text.getWidth() * 0.4f), 4.0f);
-        g.setColour (theme::raised.brighter (0.1f));
-        g.fillRoundedRectangle (barArea, 2.0f);
-        const auto filled = barArea.withWidth (barArea.getWidth() * juce::jlimit (0.0f, 1.0f, nb.percent / 100.0f));
-        g.setGradientFill (juce::ColourGradient (theme::accent, filled.getX(), 0.0f, theme::green, filled.getRight(), 0.0f, false));
-        g.fillRoundedRectangle (filled, 2.0f);
-        text.removeFromRight (10.0f);
-
-        g.setFont (theme::body (12.5f));
+        // Nom coupé proprement (« … ») s'il ne tient pas : jamais écrasé.
+        g.setFont (theme::body (11.5f));
         g.setColour (playing ? theme::accent : theme::text);
-        g.drawFittedText (nameOf (*owner.results, nb.index), text.toNearestInt(), juce::Justification::centredLeft, 1);
+        g.drawText (nameOf (*owner.results, nb.index), text, juce::Justification::centredLeft, true);
     }
 }
 

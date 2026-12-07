@@ -1,6 +1,6 @@
 #pragma once
 
-// Mesures de la fenêtre principale (Twinless 2.8). Toute l'interface est dessinée à cette taille,
+// Mesures de la fenêtre principale (Twinless 3.0). Toute l'interface est dessinée à cette taille,
 // puis agrandie ou réduite d'un bloc quand on redimensionne la fenêtre : les proportions et les
 // espaces restent identiques, rien ne se chevauche.
 namespace layout

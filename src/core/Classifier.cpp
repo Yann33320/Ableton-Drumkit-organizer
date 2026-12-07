@@ -8,7 +8,7 @@ namespace Category
     juce::String name (int id)
     {
         static const char* names[] = { "Kick", "Snare", "Clap", "Hi-hat fermé", "Hi-hat ouvert", "Cymbale", "Tom",
-                                       "Percussion", "808 et basse", "FX", "Voix", "Non classé" };
+                                       "Percussion", "808", "FX", "Voix", "Non classé" };
         return juce::isPositiveAndBelow (id, (int) count) ? juce::String::fromUTF8 (names[id]) : juce::String();
     }
 
@@ -38,7 +38,7 @@ namespace
         "Tom: tom, toms, floor tom, tomtom\n"
         "Percussion: perc, percs, percussion, shaker, tambourine, tamb, conga, bongo, cowbell, rim, rimshot, clave, "
         "woodblock, block, triangle, guiro, cabasa, timbale, maracas, bell\n"
-        "808 et basse: 808, 808s, sub, bass, reese, 909 bass\n"
+        "808: 808, 808s, sub, bass, reese, 909 bass\n"
         "FX: fx, sfx, riser, rise, sweep, impact, downlifter, uplifter, noise, transition, whoosh, reverse, rev, glitch\n"
         "Voix: vox, vocal, vocals, voice, chant, shout, adlib, adlibs, phrase, spoken, choir\n";
 
@@ -252,6 +252,57 @@ Suggestion Classifier::suggest (const SoundInfo& s, const juce::String& root) co
     }
 
     return bySound (s);
+}
+
+bool Classifier::isLikelyLoop (const SoundInfo& s)
+{
+    // 1. Le nom du fichier et ses deux dossiers parents.
+    const auto file = juce::File (s.path);
+    const auto name = file.getFileNameWithoutExtension().toLowerCase();
+    const auto folders = (file.getParentDirectory().getFileName() + " " + file.getParentDirectory().getParentDirectory().getFileName()).toLowerCase();
+
+    const auto says = [] (const juce::String& text, std::initializer_list<const char*> words)
+    {
+        const auto tokens = tokenise (text);
+        for (auto* w : words)
+            if (tokens.contains (w))
+                return true;
+        return false;
+    };
+    const auto compact = name.removeCharacters (" _-.");
+    if (compact.contains ("oneshot") || says (name, { "hit", "shot" }))
+        return false;
+    if (compact.contains ("loop") || compact.contains ("boucle"))
+        return true;
+    for (int i = 0; i + 3 <= compact.length(); ++i)   // « 120bpm », « 90bpm »
+        if (compact.substring (i).startsWith ("bpm") && i >= 2 && juce::CharacterFunctions::isDigit (compact[i - 1]))
+            return true;
+    if (folders.removeCharacters (" _-.").contains ("oneshot"))
+        return false;
+    if (says (folders, { "loop", "loops", "boucle", "boucles" }))
+        return true;
+
+    // 2. Par le son : court = son seul ; long = boucle ; entre les deux, plusieurs attaques = boucle.
+    if (s.activeDuration < 1.2)
+        return false;
+    if (s.activeDuration >= 6.0)
+        return true;
+
+    int onsets = 0;
+    const auto frames = s.numFrames();
+    int low = 255;
+    for (int f = 0; f < frames; ++f)
+    {
+        const int v = s.fingerprint[(size_t) (f * Fingerprint::valuesPerFrame)];
+        if (v - low >= 32)          // remontée de 8 dB : nouvelle attaque
+        {
+            ++onsets;
+            low = v;
+        }
+        low = juce::jmin (low, v);
+        if (f == 0) low = v;
+    }
+    return onsets >= 2;
 }
 
 Suggestion Classifier::bySound (const SoundInfo& s) const

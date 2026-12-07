@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(Twinless VERSION 2.8.0)
+project(Twinless VERSION 3.0.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,14 @@ juce_add_plugin(Twinless
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 
+# Polices embarquées (Inter, JetBrains Mono ; licence SIL OFL) : même rendu sur Windows et Mac.
+juce_add_binary_data(TwinlessFonts SOURCES
+    resources/fonts/Inter-Regular.ttf
+    resources/fonts/Inter-SemiBold.ttf
+    resources/fonts/Inter-Bold.ttf
+    resources/fonts/JetBrainsMono-Regular.ttf
+    resources/fonts/JetBrainsMono-Medium.ttf)
+
 # Le moteur : sans interface, partagé par le plugin et les tests.
 set(CORE_SOURCES
     src/core/Fingerprint.cpp
@@ -53,6 +61,7 @@ set(CORE_SOURCES
     src/core/LibraryBuilder.cpp
     src/core/SoundMap.cpp
     src/core/Kit.cpp
+    src/core/SampleTools.cpp
     src/SelfUpdate.cpp)
 
 set(CORE_DEFINITIONS
@@ -74,6 +83,8 @@ target_sources(Twinless
         src/ui/LibrarySpace.cpp
         src/ui/TrackColumn.cpp
         src/ui/SequencerPage.cpp
+        src/ui/SampleEditor.cpp
+        src/ui/TrackSettings.cpp
         src/ui/WaveformView.cpp
         src/ui/HomePage.cpp
         src/ui/LibraryPage.cpp
@@ -95,6 +106,7 @@ target_compile_definitions(Twinless
 
 target_link_libraries(Twinless
     PRIVATE
+        TwinlessFonts
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

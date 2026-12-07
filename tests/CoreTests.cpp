@@ -6,6 +6,7 @@
 #include "../src/core/Classifier.h"
 #include "../src/core/SoundMap.h"
 #include "../src/core/Kit.h"
+#include "../src/core/SampleTools.h"
 #include "../src/core/Library.h"
 #include "../src/SequencerEngine.h"
 #include "../src/SelfUpdate.h"
@@ -456,6 +457,24 @@ public:
         expectEquals (c.suggest (analyse (makeSnare())).category, (int) Category::snare);
         const auto hat = analyse (makeHat());
         expectEquals (c.suggest (hat).category, (int) Category::closedHat);
+
+        beginTest (juce::String::fromUTF8 ("Boucle ou son seul"));
+        expect (Classifier::isLikelyLoop (at ("Pack/Drum Loop 01.wav")));
+        expect (Classifier::isLikelyLoop (at ("Pack/Groove_120bpm.wav")));
+        expect (Classifier::isLikelyLoop (at ("Pack/Loops/Funky.wav")));
+        expect (! Classifier::isLikelyLoop (at ("Pack/Loops/One Shots/Kick.wav")));
+        expect (! Classifier::isLikelyLoop (analyse (makeKick (50.0f, 0.15f))));
+
+        // 3 s de coups de charley tous les 250 ms : boucle.
+        juce::AudioBuffer<float> pattern (1, (int) (rate * 3.0));
+        pattern.clear();
+        const auto oneHat = makeHat();
+        for (int k = 0; k < 12; ++k)
+        {
+            const auto at250 = (int) (rate * 0.25 * k);
+            pattern.copyFrom (0, at250, oneHat, 0, 0, juce::jmin (oneHat.getNumSamples(), pattern.getNumSamples() - at250));
+        }
+        expect (Classifier::isLikelyLoop (analyse (pattern)));
     }
 };
 
@@ -629,6 +648,25 @@ public:
             logMessage ("  3 000 sons placés en " + juce::String (seconds, 2) + " s");
             expectEquals ((int) big.size(), 3000);
             expectLessThan (seconds, 30.0);
+
+            // 3.0 : pas de zone vide. Chaque case d'une grille 8 × 8 dont le centre tombe dans
+            // le disque de la carte contient au moins un son.
+            std::array<int, 64> cells {};
+            float cx = 0.0f, cy = 0.0f;
+            for (auto& p : big) { cx += p.x / 3000.0f; cy += p.y / 3000.0f; }
+            float radius = 0.0f;
+            for (auto& p : big) radius = juce::jmax (radius, std::hypot (p.x - cx, p.y - cy));
+            for (auto& p : big)
+                ++cells[(size_t) (juce::jlimit (0, 7, (int) ((p.x - cx + radius) / (2.0f * radius) * 8.0f)) * 8
+                                  + juce::jlimit (0, 7, (int) ((p.y - cy + radius) / (2.0f * radius) * 8.0f)))];
+            int empty = 0;
+            for (int i = 0; i < 64; ++i)
+            {
+                const auto ux = ((float) (i / 8) + 0.5f) / 8.0f * 2.0f - 1.0f, uy = ((float) (i % 8) + 0.5f) / 8.0f * 2.0f - 1.0f;
+                if (std::hypot (ux, uy) < 0.8f && cells[(size_t) i] == 0)
+                    ++empty;
+            }
+            expectEquals (empty, 0);
         }
     }
 };
@@ -796,7 +834,7 @@ struct KitTests final : public juce::UnitTest
         for (int i = 0; i < seq.getNumEvents(); ++i)
             if (seq.getEventPointer (i)->message.isNoteOn())
             {
-                expectEquals (seq.getEventPointer (i)->message.getNoteNumber(), 36);
+                expectEquals (seq.getEventPointer (i)->message.getNoteNumber(), 60);   // une piste = Simpler, Do 3
                 expectWithinAbsoluteError (seq.getEventPointer (i)->message.getTimeStamp(), (double) (ons * 4 * 240), 0.001);
                 ++ons;
             }
@@ -808,6 +846,101 @@ struct KitTests final : public juce::UnitTest
         juce::MemoryInputStream in (data, false);
         expect (file.readFrom (in));
         expectEquals (file.getNumTracks(), 1);
+
+        beginTest (juce::String::fromUTF8 ("Roulements et hauteur par pas : export MIDI"));
+        m.tracks[0].setRoll (0, 4, 3);
+        m.tracks[0].setTune (0, 8, -5);
+        {
+            const auto s2 = m.toMidi (0);
+            int count = 0, low = 0;
+            for (int i = 0; i < s2.getNumEvents(); ++i)
+                if (s2.getEventPointer (i)->message.isNoteOn())
+                {
+                    ++count;
+                    if (s2.getEventPointer (i)->message.getNoteNumber() == 55) ++low;
+                }
+            expectEquals (count, 6);   // 4 cases, dont une jouée 3 fois
+            expectEquals (low, 1);
+        }
+
+        beginTest (juce::String::fromUTF8 ("Nouveau pattern = copie du pattern A"));
+        {
+            const auto nb = m.addPattern();
+            expectWithinAbsoluteError (m.tracks[0].stepAt (nb, 4), 1.0f, 0.001f);
+            expectEquals (m.tracks[0].rollAt (nb, 4), 3);
+            m.tracks[0].steps[(size_t) nb][4] = 0.0f;
+            expectWithinAbsoluteError (m.tracks[0].stepAt (0, 4), 1.0f, 0.001f);   // le A ne bouge pas
+            m.removePattern (nb);
+        }
+
+        beginTest ("Grooves : types, import .agr, sauvegarde");
+        {
+            Track t;
+            t.swing = 1.0f;
+            t.groove = 0;
+            expectWithinAbsoluteError (m.timingOf (t, 1, 120.0).offset, 0.5, 0.001);
+            expectWithinAbsoluteError (m.timingOf (t, 2, 120.0).offset, 0.0, 0.001);
+            t.groove = 4;
+            expectWithinAbsoluteError (m.timingOf (t, 2, 120.0).offset, 0.4, 0.001);
+            for (int g = 0; g < Kit::numBuiltInGrooves; ++g)
+                expect (Kit::builtInGrooveName (g).isNotEmpty());
+
+            const juce::String agr = "<Ableton><Groove><Clip><Value><MidiClip><Notes><KeyTracks><KeyTrack><Notes>"
+                                     "<MidiNoteEvent Time=\"0\" Duration=\"0.1\" Velocity=\"127\"/>"
+                                     "<MidiNoteEvent Time=\"0.3\" Duration=\"0.1\" Velocity=\"64\"/>"
+                                     "</Notes></KeyTrack></KeyTracks></Notes></MidiClip></Value></Clip></Groove></Ableton>";
+            Groove g;
+            expect (Groove::fromAgrText (agr, "MPC 16 Swing-62", g));
+            expectWithinAbsoluteError (g.timing[1], 0.2f, 0.001f);
+            expectWithinAbsoluteError (g.velocity[1], 64.0f / 127.0f, 0.01f);
+            const auto type = m.importGroove (g);
+            expectEquals (type, 100);
+            m.tracks[3].groove = type;
+            m.tracks[3].grooveName = g.name;
+            m.tracks[3].edit.loop = true;
+            m.tracks[3].edit.start = 0.1f;
+            m.tracks[3].edit.gain = -6.0f;
+            m.accentOn = false;
+            Kit back;
+            expect (Kit::fromXml (m.toXml(), back));
+            expectEquals (back.tracks[3].groove, 100);
+            expectEquals ((int) back.grooves.size(), 1);
+            expectWithinAbsoluteError (back.grooves[0].timing[1], 0.2f, 0.01f);
+            expect (back.tracks[3].edit.loop);
+            expectWithinAbsoluteError (back.tracks[3].edit.start, 0.1f, 0.001f);
+            expectWithinAbsoluteError (back.tracks[3].edit.gain, -6.0f, 0.001f);
+            expectEquals (back.tracks[0].rollAt (0, 4), 3);
+            expectEquals (back.tracks[0].tuneAt (0, 8), -5);
+            expect (! back.accentOn);
+            expect (! Groove::fromAgrText ("<Ableton/>", "x", g));
+            m.accentOn = true;
+        }
+
+        beginTest (juce::String::fromUTF8 ("Accordeur, Snap, silence du début"));
+        {
+            std::vector<float> sine (8192);
+            for (size_t i = 0; i < sine.size(); ++i)
+                sine[i] = 0.8f * (float) std::sin (juce::MathConstants<double>::twoPi * 110.0 * (double) i / 44100.0);
+            const auto f = dko::sampletools::detectPitch (sine.data(), (int) sine.size(), 44100.0);
+            expectWithinAbsoluteError (f, 110.0, 1.0);
+            int note = 0;
+            const auto cents = dko::sampletools::centsFromNearest (f, 440.0, note);
+            expectEquals (note, 45);
+            expect (std::abs (cents) < 15.0);
+            expect (dko::sampletools::noteName (69).startsWith ("La 4"));
+
+            const auto z = dko::sampletools::nearestZeroCrossing (sine.data(), (int) sine.size(), 100);
+            expect (std::abs (sine[(size_t) z]) < 0.02f);
+
+            std::vector<float> late (1000, 0.0f);
+            late[400] = 0.5f;
+            expectEquals (dko::sampletools::firstSoundSample (late.data(), 1000), 400);
+
+            juce::Random rnd (3);
+            std::vector<float> noise (8192);
+            for (auto& v : noise) v = rnd.nextFloat() * 2.0f - 1.0f;
+            expectEquals (dko::sampletools::detectPitch (noise.data(), (int) noise.size(), 44100.0), 0.0);
+        }
 
         beginTest (juce::String::fromUTF8 ("Accentuation : formes de départ"));
         m.applyAccentShape (3, 4);

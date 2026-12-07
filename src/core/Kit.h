@@ -3,7 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_data_structures/juce_data_structures.h>
 
-// Le kit du séquenceur (Twinless 2.8) : pistes, réglages de chaque piste, patterns A, B, C…,
+// Le kit du séquenceur (Twinless 3.0) : pistes, réglages de chaque piste, patterns A, B, C…,
 // ordre de lecture libre, accentuation, effets. Aucune dépendance à l'interface :
 // la même structure est sauvegardée dans le projet Ableton, dans un fichier .twinless,
 // sert à l'annulation (Ctrl/Cmd+Z) et est lue par le moteur audio.
@@ -34,10 +34,47 @@ struct Track
     int note = 36;                 // note MIDI qui déclenche la piste, et note des clips exportés
     int output = 0;                // 0 = sortie principale, n = sortie séparée n (1..16)
 
+    int groove = 0;                // type de groove (voir grooveName) ; 100 + n = groove importé n
+    juce::String grooveName;       // nom du groove importé (pour le retrouver si la liste change)
+
+    // Édition du son (fenêtre « Édition du son ») : rien n'est jamais écrit dans le fichier.
+    struct Edit
+    {
+        float start = 0.0f, end = 1.0f;          // début et fin du son (fractions de sa longueur)
+        bool loop = false;                       // false : une fois ; true : boucle entre loopStart et loopEnd
+        float loopStart = 0.5f, loopEnd = 1.0f;
+        float fadeIn = 0.0f, fadeOut = 0.0f;     // millisecondes
+        bool snap = false;                       // marqueurs calés sur les passages à zéro
+        int stereo = 0;                          // 0 normal, 1 gauche ↔ droite, 2 mono
+        bool invert = false;                     // inversion de phase
+        float gain = 0.0f;                       // volume du son, en dB (-24..+12)
+        bool isDefault() const;
+    } edit;
+
     std::vector<std::vector<float>> steps;   // [pattern][case] = vélocité 0..1 (0 = vide)
+    std::vector<std::vector<juce::int8>> rolls;   // [pattern][case] = roulement 1..4
+    std::vector<std::vector<juce::int8>> tunes;   // [pattern][case] = hauteur du pas, demi-tons -24..+24
 
     float stepAt (int pattern, int step) const;
+    int rollAt (int pattern, int step) const;
+    int tuneAt (int pattern, int step) const;
+    void setRoll (int pattern, int step, int roll);
+    void setTune (int pattern, int step, int semitones);
+    void fitPatterns (size_t numPatterns);   // garde steps, rolls et tunes à la même taille
     static float gainOf (float level);       // 0..1 → gain linéaire (-60 dB .. +6 dB)
+};
+
+// Un groove importé d'Ableton (.agr) : pour chacune des 16 doubles-croches d'une mesure,
+// le décalage (en cases) et la vélocité relative.
+struct Groove
+{
+    juce::String name;
+    std::array<float, 16> timing {};
+    std::array<float, 16> velocity { { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 } };
+
+    // Lit un fichier .agr (XML, compressé ou non). Faux si le fichier n'est pas un groove.
+    static bool fromAgr (const juce::File&, Groove&);
+    static bool fromAgrText (const juce::String& xml, const juce::String& name, Groove&);
 };
 
 struct Pattern
@@ -65,6 +102,20 @@ struct Kit
 
     std::vector<float> accent;                   // une valeur 0..1 par case
     float accentAmount = 0.0f;                   // 0 : sans effet .. 1 : pleine profondeur
+    bool accentOn = true;                        // bouton à gauche de la grille d'accentuation
+
+    std::vector<Groove> grooves;                 // grooves importés (.agr)
+    float tuning = 440.0f;                       // référence de l'accordeur (La 4)
+
+    // Types de groove intégrés : 0 Swing 16 … ; 100 + n = groove importé n.
+    static constexpr int numBuiltInGrooves = 13;
+    static juce::String builtInGrooveName (int type);
+    juce::String grooveNameOf (int type) const;
+    int importGroove (const Groove&);           // ajoute (ou remplace) un groove, renvoie son type (100 + n)
+
+    // Décalage (en cases) et vélocité relative d'une case pour une piste : groove + décalage fin.
+    struct Timing { double offset = 0.0; float velocity = 1.0f; };
+    Timing timingOf (const Track&, juce::int64 absoluteStep, double bpm) const;
 
     struct Fx
     {
@@ -87,7 +138,7 @@ struct Kit
     Track& addTrack (const juce::String& name = {}, int category = 11);
     void removeTrack (int index);
     void moveTrack (int from, int to);
-    int addPattern (int copyFrom = -1);          // renvoie l'indice du nouveau pattern
+    int addPattern (int copyFrom = 0);           // copie du pattern A par défaut ; renvoie l'indice du nouveau
     void removePattern (int index);
     int indexOfTrack (int id) const;
 
@@ -98,7 +149,8 @@ struct Kit
     float accentAt (int step) const;             // multiplicateur de vélocité (1 = sans effet)
 
     // Courbes d'accentuation de départ (modifiables ensuite à la main) : 0 plat, 1 sinus,
-    // 2 triangle, 3 rampe montante, 4 rampe descendante. period = cases par cycle.
+    // 2 triangle, 3 rampe montante, 4 rampe descendante. period = cases par cycle
+    // (2 = croche 1/8, 4 = noire 1/4, 8 = blanche 1/2).
     void applyAccentShape (int shape, int period);
 
     // Sauvegarde : projet Ableton, fichier .twinless, annulation.

@@ -31,8 +31,8 @@ namespace widgets
             }
 
             auto colour = ! isEnabled() ? theme::textFaint
-                        : on ? (activeColour.isTransparent() ? juce::Colours::white : activeColour)
-                             : (tint.isTransparent() ? juce::Colour (0xffc4c6cd) : tint);
+                        : on ? (activeColour.isTransparent() ? theme::text : activeColour)
+                             : (tint.isTransparent() ? theme::textDim.brighter (0.2f) : tint);
             const auto side = juce::jmin (r.getWidth(), r.getHeight()) * iconScale;
 
             if (label.isNotEmpty())
@@ -41,7 +41,7 @@ namespace widgets
                 auto inner = r.reduced (12.0f, 0.0f);
                 theme::drawIcon (g, icon, inner.removeFromLeft (side).withSizeKeepingCentre (side, side), colour, 1.7f);
                 inner.removeFromLeft (8.0f);
-                g.setColour (on ? juce::Colours::white : theme::text);
+                g.setColour (on ? theme::text : theme::text);
                 g.setFont (theme::bold (12.5f));
                 g.drawText (label, inner, juce::Justification::centredLeft);
                 return;

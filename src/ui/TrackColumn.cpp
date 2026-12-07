@@ -11,6 +11,47 @@ namespace
     {
         return juce::MidiMessage::getMidiNoteName (note, true, true, 3);
     }
+
+    // Le son de la piste avec ses réglages d'« Édition du son » appliqués (début, fin, sens,
+    // fondus, volume, stéréo, phase) : Ableton le charge tel quel dans un Simpler.
+    juce::AudioBuffer<float> renderEdited (const SampleData& data, const dko::Track& t)
+    {
+        const auto& src = t.reverse ? data.reversed : data.forward;
+        const auto total = data.forward.getNumSamples();
+        const auto& ed = t.edit;
+        auto from = (int) (ed.start * (float) total), to = (int) (ed.end * (float) total);
+        if (t.reverse) { const auto a = total - to, b = total - from; from = a; to = b; }
+        from = juce::jlimit (0, total, from);
+        to = juce::jlimit (from, total, to);
+        const auto n = juce::jmax (1, to - from);
+        const auto channels = juce::jmax (1, src.getNumChannels());
+
+        juce::AudioBuffer<float> out (channels, n);
+        out.clear();
+        for (int c = 0; c < channels; ++c)
+            out.copyFrom (c, 0, src, juce::jmin (c, src.getNumChannels() - 1), from, juce::jmin (n, src.getNumSamples() - from));
+
+        if (channels == 2 && ed.stereo == 1)
+        {
+            juce::AudioBuffer<float> swapped (2, n);
+            swapped.copyFrom (0, 0, out, 1, 0, n);
+            swapped.copyFrom (1, 0, out, 0, 0, n);
+            out = swapped;
+        }
+        else if (channels == 2 && ed.stereo == 2)
+        {
+            out.addFrom (0, 0, out, 1, 0, n);
+            out.applyGain (0, 0, n, 0.5f);
+            out.copyFrom (1, 0, out, 0, 0, n);
+        }
+
+        out.applyGain (juce::Decibels::decibelsToGain (ed.gain) * (ed.invert ? -1.0f : 1.0f));
+        const auto fadeIn = juce::jmin (n, (int) (ed.fadeIn * 0.001 * data.rate));
+        const auto fadeOut = juce::jmin (n, (int) (ed.fadeOut * 0.001 * data.rate));
+        if (fadeIn > 0)  out.applyGainRamp (0, fadeIn, 0.0f, 1.0f);
+        if (fadeOut > 0) out.applyGainRamp (n - fadeOut, fadeOut, 1.0f, 0.0f);
+        return out;
+    }
 }
 
 TrackColumn::TrackColumn (KitModel& k, SequencerEngine& e, AppState& s) : kit (k), engine (e), state (s)
@@ -93,6 +134,17 @@ juce::Rectangle<int> TrackColumn::soloBounds (int track) const
 {
     const auto r = rowBounds (track);
     return { columnWidth - 18 - 22, r.getCentreY() - 11, 22, 22 };
+}
+
+juce::Rectangle<int> TrackColumn::swapBounds (int track) const
+{
+    return muteBounds (track).translated (-28, 0);
+}
+
+void TrackColumn::setHotSwapTrack (int t)
+{
+    hotSwapTrack = t;
+    repaint();
 }
 
 juce::Rectangle<int> TrackColumn::stripBounds (int track) const
@@ -205,7 +257,7 @@ void TrackColumn::paint (juce::Graphics& g)
             g.drawText (dko::Kit::initials (t.name), pad, juce::Justification::centred);
 
             // Nom et son, centrés sur la pastille.
-            auto text = juce::Rectangle<int> (72, r.getCentreY() - 19, muteBounds (i).getX() - 78, 38);
+            auto text = juce::Rectangle<int> (72, r.getCentreY() - 19, swapBounds (i).getX() - 78, 38);
             g.setFont (theme::bold (13.5f));
             g.setColour (theme::text);
             g.drawText (t.name, text.removeFromTop (19), juce::Justification::centredLeft, true);
@@ -223,6 +275,14 @@ void TrackColumn::paint (juce::Graphics& g)
                 g.setFont (theme::bold (11.0f));
                 g.drawText (letter, b, juce::Justification::centred);
             };
+            {
+                // Échange à chaud : deux flèches qui tournent ; allumé = ambre.
+                const auto sw = swapBounds (i).toFloat();
+                const auto on = hotSwapTrack == i;
+                g.setColour (on ? theme::accent : theme::raised.brighter (0.06f));
+                g.fillRoundedRectangle (sw, 5.0f);
+                theme::drawIcon (g, 23, sw.reduced (4.0f), on ? theme::onAccent : theme::textDim, 1.5f);
+            }
             drawToggle (muteBounds (i), "M", t.mute, theme::textDim.brighter (0.4f));
             drawToggle (soloBounds (i), "S", t.solo, theme::amber);
 
@@ -237,7 +297,7 @@ void TrackColumn::paint (juce::Graphics& g)
                 g.fillRoundedRectangle (sb, 8.0f);
                 g.setColour (arrowColour.withAlpha (over ? 1.0f : 0.7f));
                 g.drawRoundedRectangle (sb.reduced (0.5f), 8.0f, 1.2f);
-                theme::drawIcon (g, 15, sb.withSizeKeepingCentre (16.0f, 16.0f), arrowColour.brighter (0.3f), 1.8f);
+                theme::drawIcon (g, 24, sb.withSizeKeepingCentre (16.0f, 16.0f), arrowColour.brighter (0.3f), 1.8f);
             }
             else if (mode == Mode::sequencer)
             {
@@ -263,7 +323,7 @@ void TrackColumn::paint (juce::Graphics& g)
         const auto add = addButtonBounds().toFloat();
         g.setColour (hoverAdd ? theme::raised : juce::Colours::transparentBlack);
         g.fillRoundedRectangle (add, theme::radius);
-        g.setColour (juce::Colours::white.withAlpha (hoverAdd ? 0.25f : 0.12f));
+        g.setColour (theme::text.withAlpha (hoverAdd ? 0.25f : 0.12f));
         juce::Path outline;
         outline.addRoundedRectangle (add.reduced (0.5f), theme::radius);
         const float dashes[] = { 4.0f, 4.0f };
@@ -291,9 +351,9 @@ void TrackColumn::paintMiniMap (juce::Graphics& g, juce::Rectangle<int> area)
 
     auto in = area.reduced (22, 18);
     const auto circle = in.removeFromLeft (in.getHeight()).toFloat();
-    g.setColour (juce::Colour (0xff08090c));
+    g.setColour (theme::background.darker (0.25f));
     g.fillEllipse (circle);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.setColour (theme::text.withAlpha (0.07f));
     g.drawEllipse (circle.reduced (0.5f), 1.0f);
 
     // Positions sur la carte des sons des pistes.
@@ -335,7 +395,7 @@ void TrackColumn::paintMiniMap (juce::Graphics& g, juce::Rectangle<int> area)
             g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (c));
             if (selected)
             {
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::text);
                 g.drawEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (c), 1.0f);
             }
             ++shown;
@@ -362,18 +422,22 @@ void TrackColumn::mouseMove (const juce::MouseEvent& e)
     const auto t = p.x < columnWidth ? trackAt (p) : -1;
     const auto s = p.x >= columnWidth ? trackAt ({ 10, p.y }) : -1;
     const auto add = addButtonBounds().contains (p) && listArea().contains (p);
+    const auto overSwap = t >= 0 && swapBounds (t).contains (p);
 
-    if (t != hoverTrack || s != hoverStrip || add != hoverAdd)
+    if (t != hoverTrack || s != hoverStrip || add != hoverAdd || overSwap != hoverSwap)
     {
+        hoverSwap = overSwap;
         hoverTrack = t;
         hoverStrip = s;
         hoverAdd = add;
 
         juce::String tip;
         if (s >= 0 && mode == Mode::sequencer)
-            tip = juce::String::fromUTF8 ("Glisser vers Ableton : la piste devient un clip MIDI");
+            tip = juce::String::fromUTF8 ("Glisser vers Ableton : la piste devient un clip MIDI · avec Alt (Option sur Mac) : le son arrive dans un Simpler");
         else if (s >= 0 && ! arrowColour.isTransparent())
             tip = juce::String::fromUTF8 ("Mettre le son choisi sur cette piste");
+        else if (overSwap)
+            tip = juce::String::fromUTF8 ("Échange à chaud : chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir)");
         else if (t >= 0)
             tip = juce::String::fromUTF8 ("Clic : choisir · pastille : écouter · double-clic : renommer · glisser : déplacer · clic droit : menu");
         setTooltip (tip);
@@ -428,6 +492,14 @@ void TrackColumn::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (swapBounds (t).contains (p))
+    {
+        kit.selectTrack (t);
+        setHotSwapTrack (hotSwapTrack == t ? -1 : t);
+        if (onHotSwap)
+            onHotSwap (hotSwapTrack);
+        return;
+    }
     if (muteBounds (t).contains (p))
     {
         kit.edit ([t] (dko::Kit& k) { k.tracks[(size_t) t].mute = ! k.tracks[(size_t) t].mute; });
@@ -499,7 +571,7 @@ void TrackColumn::mouseDoubleClick (const juce::MouseEvent& e)
 {
     const auto p = e.getPosition();
     const auto t = p.x < columnWidth ? trackAt (p) : -1;
-    if (t >= 0 && ! muteBounds (t).contains (p) && ! soloBounds (t).contains (p) && ! padBounds (t).contains (p))
+    if (t >= 0 && ! muteBounds (t).contains (p) && ! soloBounds (t).contains (p) && ! swapBounds (t).contains (p) && ! padBounds (t).contains (p))
         startRename (t);
 }
 
@@ -534,7 +606,7 @@ void TrackColumn::startRename (int track)
     ed.setText (kit.get().tracks[(size_t) track].name, false);
     ed.selectAll();
     const auto r = rowBounds (track);
-    ed.setBounds (68, r.getCentreY() - 20, muteBounds (track).getX() - 74, 24);
+    ed.setBounds (68, r.getCentreY() - 20, swapBounds (track).getX() - 74, 24);
     ed.setIndents (4, 3);
 
     auto commit = [this, self = juce::Component::SafePointer<TrackColumn> (this)]
@@ -573,6 +645,7 @@ void TrackColumn::showTrackMenu (int track)
         choke.addItem (300 + c, "Groupe " + juce::String (c), true, t.choke == c);
 
     menu.addSectionHeader (t.name);
+    menu.addItem (7, juce::String::fromUTF8 ("Réglages de la piste…"));
     menu.addItem (1, "Renommer");
     menu.addItem (2, "Dupliquer");
     menu.addItem (3, juce::String::fromUTF8 ("Écouter"), t.sample.isNotEmpty());
@@ -592,7 +665,8 @@ void TrackColumn::showTrackMenu (int track)
             return;
 
         auto& kit = safe->kit;
-        if (id == 1)      safe->startRename (track);
+        if (id == 7)      { if (safe->onTrackSettings) safe->onTrackSettings (track); }
+        else if (id == 1) safe->startRename (track);
         else if (id == 2)
         {
             kit.edit ([track] (dko::Kit& k)
@@ -625,6 +699,33 @@ void TrackColumn::dragMidi (int track)
     const auto& k = kit.get();
     if (! juce::isPositiveAndBelow (track, (int) k.tracks.size()))
         return;
+
+    // Alt (Option sur Mac) : on glisse le son lui-même, réglages compris. Déposé sur une piste MIDI
+    // d'Ableton (ou dans une zone vide), il arrive dans un Simpler prêt à jouer.
+    if (juce::ModifierKeys::currentModifiers.isAltDown())
+    {
+        const auto& t = k.tracks[(size_t) track];
+        const auto data = kit.sampleOf (t.sample);
+        if (data == nullptr || data->forward.getNumSamples() == 0)
+            return;
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Twinless Sons");
+        folder.createDirectory();
+        const auto file = folder.getChildFile (juce::File::createLegalFileName (t.name + " - " + juce::File (t.sample).getFileNameWithoutExtension()) + ".wav");
+        file.deleteFile();
+        const auto audio = t.edit.isDefault() && ! t.reverse ? data->forward : renderEdited (*data, t);
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}
+                                                          .withSampleRate (data->rate)
+                                                          .withNumChannels (audio.getNumChannels())
+                                                          .withBitsPerSample (24));
+            if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()))
+                return;
+        }
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+        return;
+    }
 
     // Un fichier .mid par piste, nommé comme la piste : Ableton en fait un clip MIDI.
     const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Twinless MIDI");

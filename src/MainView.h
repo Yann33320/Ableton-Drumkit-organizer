@@ -9,6 +9,8 @@
 #include "ui/SequencerPage.h"
 #include "ui/LibrarySpace.h"
 #include "ui/CreateLibraryPanel.h"
+#include "ui/SampleEditor.h"
+#include "ui/TrackSettings.h"
 
 class PluginProcessor;
 
@@ -35,6 +37,10 @@ public:
     void openLibrary (LibrarySpace::Page);
     void closeLibrary();
     void showWhatsNew();
+    void openSampleEditor (int track);
+    void openTrackSettings (int track);
+    void showDock (int track);
+    void hideDock();
 
     class TabBar;
     class TempoBox;
@@ -42,6 +48,7 @@ public:
     class LibraryButton;
     class Splash;
     class WhatsNew;
+    class Dock;
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -73,6 +80,9 @@ private:
     juce::TextButton kitName, loadButton { "Charger" }, saveButton { "Enregistrer" };
     std::unique_ptr<Splash> splash;
     std::unique_ptr<WhatsNew> whatsNew;
+    std::unique_ptr<SampleEditor> sampleEditor;
+    std::unique_ptr<TrackSettings> trackSettings;
+    std::unique_ptr<Dock> dock;                  // Carte : ligne du séquenceur de la piste qui vient de recevoir un son
     std::unique_ptr<juce::FileChooser> chooser;
 
     std::vector<std::pair<int, std::vector<float>>> clipboard;   // pattern copié : (id de piste, cases)

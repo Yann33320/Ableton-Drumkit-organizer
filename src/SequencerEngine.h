@@ -39,6 +39,7 @@ public:
 
     // Écoute d'une piste depuis l'interface (clic sur un pad ou une case).
     void trigger (int trackIndex, float velocity);
+    void release (int trackIndex)                  { trigger (trackIndex, -1.0f); }   // fin de la boucle
 
     struct Host { bool playing = false; double ppq = 0.0, bpm = 0.0; };
 
@@ -72,17 +73,22 @@ private:
         double pos = 0.0;
         juce::int64 age = 0;
         float velocity = 1.0f, fade = 1.0f;
-        bool active = false, fading = false, reversed = false;
+        bool active = false, fading = false, reversed = false, released = false;
+        double ratio = 1.0;                       // pas de lecture (hauteur + fréquence du fichier)
+        double from = 0.0, to = 0.0;              // début et fin dans le tampon lu (après inversion)
+        double loopFrom = 0.0, loopTo = 0.0;      // boucle (si loop)
+        bool loop = false;
         juce::dsp::StateVariableTPTFilter<float> filter;
         int filterMode = 0;                       // 0 aucun, -1 passe-bas, +1 passe-haut
         float toneState[2] {};
     };
 
-    struct Event { int offset; float velocity; };
+    struct Event { int offset; float velocity; int tune; bool release; };
 
     void renderTrack (int index, const EngineSnapshot&, Voice&, const Event* events, int numEvents,
                       const Outputs&, int at, int n) noexcept;
-    void start (Voice&, const EngineSnapshot&, int index, float velocity) noexcept;
+    void start (Voice&, const EngineSnapshot&, int index, float velocity, int tune) noexcept;
+    bool wasRunning = false;
 
     double rate = 44100.0;
     juce::SpinLock lock;

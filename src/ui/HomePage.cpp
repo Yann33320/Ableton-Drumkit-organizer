@@ -243,7 +243,7 @@ void HomePage::paintHero (juce::Graphics& g)
     {
         juce::Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (clip);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff10121a), r.getX(), r.getY(),
+        g.setGradientFill (juce::ColourGradient (theme::panel, r.getX(), r.getY(),
                                                  theme::background, r.getRight(), r.getBottom(), false));
         g.fillRect (r);
         g.drawImageAt (nebula, hero.getX(), hero.getY());
@@ -258,7 +258,7 @@ void HomePage::paintHero (juce::Graphics& g)
     const auto pill = text.removeFromTop (28.0f).withWidth (pillWidth);
     g.setColour (theme::raised);
     g.fillRoundedRectangle (pill, 9.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.setColour (theme::text.withAlpha (0.07f));
     g.drawRoundedRectangle (pill.reduced (0.5f), 9.0f, 1.0f);
     g.setColour (theme::text);
     g.setFont (theme::bold (12.5f));
@@ -393,13 +393,13 @@ void HomePage::paintFolders (juce::Graphics& g)
         g.fillRoundedRectangle (image, theme::mediaRadius);
         if (i == hoveredCover)
         {
-            g.setColour (juce::Colours::white.withAlpha (0.06f));
+            g.setColour (theme::text.withAlpha (0.06f));
             g.fillRoundedRectangle (image, theme::mediaRadius);
         }
 
         const auto waveArea = image.reduced (image.getWidth() * 0.08f, 0.0f).withSizeKeepingCentre (image.getWidth() * 0.84f,
                                                                                                      juce::jmin (90.0f, image.getHeight() * 0.36f));
-        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.setColour (theme::text.withAlpha (0.9f));
         g.fillPath (coverWave (waveArea, name.hashCode()));
 
         // Nombre de sons, en bas à droite de la pochette.
@@ -409,7 +409,7 @@ void HomePage::paintFolders (juce::Graphics& g)
         const auto countBox = juce::Rectangle<float> (image.getRight() - cw - 10.0f, image.getBottom() - 32.0f, cw, 22.0f);
         g.setColour (juce::Colours::black.withAlpha (0.5f));
         g.fillRoundedRectangle (countBox, 6.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::text);
         g.drawText (count, countBox, juce::Justification::centred);
 
         auto info = card.withTop (image.getBottom() + 10.0f).reduced (8.0f, 0.0f);

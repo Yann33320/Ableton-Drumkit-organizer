@@ -1,4 +1,5 @@
 #include "Kit.h"
+#include <functional>
 
 namespace dko
 {
@@ -24,12 +25,34 @@ namespace
         return v;
     }
 
-    // Écart (en doubles-croches) d'une case, d'après le swing et le décalage de la piste.
-    double offsetInSteps (const Track& t, juce::int64 step, double bpm)
+    std::vector<juce::int8> emptyBytes (juce::int8 v)   { return std::vector<juce::int8> ((size_t) Kit::maxSteps, v); }
+
+    juce::String bytesToString (const std::vector<juce::int8>& v, juce::int8 neutral)
     {
-        auto off = (step & 1) != 0 ? (double) t.swing * 0.5 : 0.0;
-        off += (double) t.nudge * 0.025 * bpm / 15.0;     // 25 ms max ; une case = 15 / bpm secondes
-        return off;
+        // Rien à garder si tout est neutre : la sauvegarde reste compacte.
+        if (std::all_of (v.begin(), v.end(), [neutral] (juce::int8 x) { return x == neutral; }))
+            return {};
+        juce::StringArray parts;
+        for (auto x : v)
+            parts.add (juce::String ((int) x));
+        return parts.joinIntoString (" ");
+    }
+
+    std::vector<juce::int8> stringToBytes (const juce::String& s, juce::int8 neutral, int lo, int hi)
+    {
+        auto v = emptyBytes (neutral);
+        auto tokens = juce::StringArray::fromTokens (s, " ", "");
+        for (int i = 0; i < juce::jmin (tokens.size(), Kit::maxSteps); ++i)
+            v[(size_t) i] = (juce::int8) juce::jlimit (lo, hi, tokens[i].getIntValue());
+        return v;
+    }
+
+    // Petit hasard reproductible (même résultat à chaque tour) pour le groove « Ivre ».
+    float hash01 (juce::int64 n)
+    {
+        auto x = (juce::uint64) (n * 2654435761LL + 1013904223LL);
+        x ^= x >> 13; x *= 0x5bd1e995; x ^= x >> 15;
+        return (float) (x % 10000) / 10000.0f;
     }
 }
 
@@ -38,6 +61,46 @@ float Track::stepAt (int pattern, int step) const
     if (! juce::isPositiveAndBelow (pattern, (int) steps.size()) || ! juce::isPositiveAndBelow (step, Kit::maxSteps))
         return 0.0f;
     return steps[(size_t) pattern][(size_t) step];
+}
+
+int Track::rollAt (int pattern, int step) const
+{
+    if (! juce::isPositiveAndBelow (pattern, (int) rolls.size()) || ! juce::isPositiveAndBelow (step, Kit::maxSteps))
+        return 1;
+    return juce::jlimit (1, 4, (int) rolls[(size_t) pattern][(size_t) step]);
+}
+
+int Track::tuneAt (int pattern, int step) const
+{
+    if (! juce::isPositiveAndBelow (pattern, (int) tunes.size()) || ! juce::isPositiveAndBelow (step, Kit::maxSteps))
+        return 0;
+    return (int) tunes[(size_t) pattern][(size_t) step];
+}
+
+void Track::setRoll (int pattern, int step, int roll)
+{
+    if (juce::isPositiveAndBelow (pattern, (int) rolls.size()) && juce::isPositiveAndBelow (step, Kit::maxSteps))
+        rolls[(size_t) pattern][(size_t) step] = (juce::int8) juce::jlimit (1, 4, roll);
+}
+
+void Track::setTune (int pattern, int step, int semitones)
+{
+    if (juce::isPositiveAndBelow (pattern, (int) tunes.size()) && juce::isPositiveAndBelow (step, Kit::maxSteps))
+        tunes[(size_t) pattern][(size_t) step] = (juce::int8) juce::jlimit (-24, 24, semitones);
+}
+
+void Track::fitPatterns (size_t n)
+{
+    n = juce::jmax ((size_t) 1, n);
+    steps.resize (n, emptySteps());
+    rolls.resize (n, emptyBytes (1));
+    tunes.resize (n, emptyBytes (0));
+}
+
+bool Track::Edit::isDefault() const
+{
+    return start <= 0.0f && end >= 1.0f && ! loop && fadeIn <= 0.0f && fadeOut <= 0.0f
+        && stereo == 0 && ! invert && std::abs (gain) < 0.01f;
 }
 
 float Track::gainOf (float level)
@@ -103,7 +166,7 @@ Track& Kit::addTrack (const juce::String& n, int category)
     t.name = n.isNotEmpty() ? n : "Piste " + juce::String ((int) tracks.size() + 1);
     t.category = category;
     t.note = juce::jlimit (0, 127, 36 + (int) tracks.size());
-    t.steps.assign (juce::jmax ((size_t) 1, patterns.size()), emptySteps());
+    t.fitPatterns (patterns.size());
     tracks.push_back (std::move (t));
     return tracks.back();
 }
@@ -137,8 +200,11 @@ int Kit::addPattern (int copyFrom)
 
     for (auto& t : tracks)
     {
-        t.steps.resize (patterns.size() - 1, emptySteps());
-        t.steps.push_back (juce::isPositiveAndBelow (copyFrom, (int) t.steps.size()) ? t.steps[(size_t) copyFrom] : emptySteps());
+        t.fitPatterns (patterns.size() - 1);
+        const auto copy = juce::isPositiveAndBelow (copyFrom, (int) t.steps.size());
+        t.steps.push_back (copy ? t.steps[(size_t) copyFrom] : emptySteps());
+        t.rolls.push_back (copy ? t.rolls[(size_t) copyFrom] : emptyBytes (1));
+        t.tunes.push_back (copy ? t.tunes[(size_t) copyFrom] : emptyBytes (0));
     }
 
     return (int) patterns.size() - 1;
@@ -151,8 +217,12 @@ void Kit::removePattern (int index)
 
     patterns.erase (patterns.begin() + index);
     for (auto& t : tracks)
-        if (juce::isPositiveAndBelow (index, (int) t.steps.size()))
-            t.steps.erase (t.steps.begin() + index);
+    {
+        t.fitPatterns (patterns.size() + 1);
+        t.steps.erase (t.steps.begin() + index);
+        t.rolls.erase (t.rolls.begin() + index);
+        t.tunes.erase (t.tunes.begin() + index);
+    }
 
     // L'ordre de lecture perd ce pattern ; les suivants changent de lettre.
     std::vector<int> c;
@@ -220,7 +290,7 @@ Kit::Position Kit::locate (juce::int64 absoluteStep) const
 
 float Kit::accentAt (int step) const
 {
-    if (accentAmount <= 0.0f || ! juce::isPositiveAndBelow (step, (int) accent.size()))
+    if (! accentOn || accentAmount <= 0.0f || ! juce::isPositiveAndBelow (step, (int) accent.size()))
         return 1.0f;
     return 1.0f - accentAmount * (1.0f - accent[(size_t) step]);
 }
@@ -247,6 +317,151 @@ void Kit::applyAccentShape (int shape, int period)
 }
 
 //==============================================================================
+juce::String Kit::builtInGrooveName (int type)
+{
+    static const char* names[] = { "Swing 16", "Swing 16 vintage", "Swing 8", "Swing 8 + 16", "Quintolet (5/4)",
+                                   "Septolet (7/4)", u8"Pressé", "En retard", u8"Bégaiement", u8"Décalé",
+                                   "Ivre", "Trop lent", "Trop rapide" };
+    return juce::String::fromUTF8 (names[juce::jlimit (0, numBuiltInGrooves - 1, type)]);
+}
+
+juce::String Kit::grooveNameOf (int type) const
+{
+    if (type >= 100)
+        return juce::isPositiveAndBelow (type - 100, (int) grooves.size()) ? grooves[(size_t) (type - 100)].name : builtInGrooveName (0);
+    return builtInGrooveName (type);
+}
+
+int Kit::importGroove (const Groove& g)
+{
+    for (int i = 0; i < (int) grooves.size(); ++i)
+        if (grooves[(size_t) i].name == g.name)
+        {
+            grooves[(size_t) i] = g;
+            return 100 + i;
+        }
+    grooves.push_back (g);
+    return 100 + (int) grooves.size() - 1;
+}
+
+Kit::Timing Kit::timingOf (const Track& t, juce::int64 step, double bpm) const
+{
+    Timing r;
+    const auto a = (double) t.swing;
+    const auto p = (int) (((step % 4) + 4) % 4);             // place dans le temps (0..3)
+    const auto inBar = (int) (((step % 16) + 16) % 16);       // place dans la mesure (0..15)
+
+    if (t.groove >= 100)
+    {
+        if (juce::isPositiveAndBelow (t.groove - 100, (int) grooves.size()))
+        {
+            const auto& g = grooves[(size_t) (t.groove - 100)];
+            r.offset = a * (double) g.timing[(size_t) inBar];
+            r.velocity = 1.0f - (float) a * (1.0f - g.velocity[(size_t) inBar]);
+        }
+    }
+    else
+    {
+        static const double quint[4] = { 0.0, -0.2, 0.4, 0.2 };      // vers 5 notes par temps
+        static const double sept[4]  = { 0.0, 0.143, 0.286, -0.143 }; // vers 7 notes par temps
+        static const double eight[4] = { 0.0, 0.33, 0.67, 0.33 };
+        static const double late[4]  = { 0.0, 0.15, 0.2, 0.25 };
+        static const double offs[4]  = { 0.15, -0.1, 0.2, -0.05 };
+
+        switch (t.groove)
+        {
+            case 1:  if (p % 2 == 1) { r.offset = a * 0.42; r.velocity = 1.0f - 0.25f * (float) a; } break;
+            case 2:  r.offset = a * eight[p]; break;
+            case 3:  r.offset = (p % 2 == 1 || p == 2) ? a * 0.35 : 0.0; break;
+            case 4:  r.offset = a * quint[p]; break;
+            case 5:  r.offset = a * sept[p]; break;
+            case 6:  r.offset = p % 2 == 1 ? -a * 0.25 : (p == 0 ? 0.0 : -a * 0.05); break;
+            case 7:  r.offset = a * late[p]; break;
+            case 8:  if (p == 3) { r.offset = -a * 0.5; r.velocity = 1.0f - 0.3f * (float) a; } break;
+            case 9:  r.offset = a * offs[(inBar / 4) % 4]; break;
+            case 10: r.offset = a * (hash01 (step) - 0.5) * 0.6; r.velocity = 1.0f - 0.3f * (float) a * hash01 (step + 7919); break;
+            case 11: r.offset = a * 0.4 * (double) inBar / 16.0; break;
+            case 12: r.offset = -a * 0.4 * (double) inBar / 16.0; break;
+            default: r.offset = p % 2 == 1 ? a * 0.5 : 0.0; break;     // Swing 16
+        }
+    }
+
+    r.offset += (double) t.nudge * 0.025 * bpm / 15.0;     // 25 ms max ; une case = 15 / bpm secondes
+    return r;
+}
+
+//==============================================================================
+bool Groove::fromAgr (const juce::File& file, Groove& out)
+{
+    juce::MemoryBlock data;
+    if (! file.loadFileAsData (data) || data.getSize() < 4)
+        return false;
+
+    juce::String text;
+    const auto* bytes = static_cast<const juce::uint8*> (data.getData());
+    if (bytes[0] == 0x1f && bytes[1] == 0x8b)
+    {
+        juce::MemoryInputStream raw (data, false);
+        juce::GZIPDecompressorInputStream gz (&raw, false, juce::GZIPDecompressorInputStream::gzipFormat);
+        text = gz.readEntireStreamAsString();
+    }
+    else
+    {
+        text = data.toString();
+    }
+
+    return fromAgrText (text, file.getFileNameWithoutExtension(), out);
+}
+
+bool Groove::fromAgrText (const juce::String& text, const juce::String& name, Groove& out)
+{
+    const auto xml = juce::parseXML (text);
+    if (xml == nullptr)
+        return false;
+
+    // Les notes du clip du groove : <MidiNoteEvent Time=… Velocity=…> (Live 11+) ou <MidiNote …>.
+    struct Note { double time; float vel; };
+    std::vector<Note> notes;
+    std::function<void (const juce::XmlElement&)> walk = [&] (const juce::XmlElement& e)
+    {
+        if ((e.hasTagName ("MidiNoteEvent") || e.hasTagName ("MidiNote")) && e.hasAttribute ("Time"))
+            notes.push_back ({ e.getDoubleAttribute ("Time"), (float) e.getDoubleAttribute ("Velocity", 100.0) });
+        for (auto* c : e.getChildIterator())
+            walk (*c);
+    };
+    walk (*xml);
+
+    if (notes.empty())
+        return false;
+
+    Groove g;
+    g.name = name;
+    float maxVel = 1.0f;
+    for (auto& n : notes)
+        maxVel = juce::jmax (maxVel, n.vel);
+
+    // Pour chaque double-croche de la première mesure : la note la plus proche (à une demi-case près).
+    for (int s = 0; s < 16; ++s)
+    {
+        const auto grid = s * 0.25;
+        double best = 1.0e9;
+        for (auto& n : notes)
+        {
+            const auto d = n.time - grid;
+            if (std::abs (d) <= 0.125 && std::abs (d) < std::abs (best))
+            {
+                best = d;
+                g.velocity[(size_t) s] = juce::jlimit (0.0f, 1.0f, n.vel / maxVel);
+            }
+        }
+        g.timing[(size_t) s] = best < 1.0e8 ? (float) (best / 0.25) : 0.0f;
+    }
+
+    out = g;
+    return true;
+}
+
+//==============================================================================
 juce::ValueTree Kit::toTree() const
 {
     juce::ValueTree root ("TwinlessKit");
@@ -260,6 +475,8 @@ juce::ValueTree Kit::toTree() const
     root.setProperty ("nextId", nextId, nullptr);
     root.setProperty ("accent", floatsToString (accent), nullptr);
     root.setProperty ("accentAmount", accentAmount, nullptr);
+    root.setProperty ("accentOn", accentOn, nullptr);
+    root.setProperty ("tuning", tuning, nullptr);
 
     juce::StringArray c;
     for (auto p : chain)
@@ -302,11 +519,36 @@ juce::ValueTree Kit::toTree() const
         tr.setProperty ("nudge", t.nudge, nullptr);
         tr.setProperty ("note", t.note, nullptr);
         tr.setProperty ("output", t.output, nullptr);
+        tr.setProperty ("groove", t.groove, nullptr);
+        tr.setProperty ("grooveName", t.grooveName, nullptr);
 
-        for (auto& s : t.steps)
+        if (! t.edit.isDefault() || t.edit.snap)
+        {
+            juce::ValueTree ed ("Edit");
+            ed.setProperty ("start", t.edit.start, nullptr);
+            ed.setProperty ("end", t.edit.end, nullptr);
+            ed.setProperty ("loop", t.edit.loop, nullptr);
+            ed.setProperty ("loopStart", t.edit.loopStart, nullptr);
+            ed.setProperty ("loopEnd", t.edit.loopEnd, nullptr);
+            ed.setProperty ("fadeIn", t.edit.fadeIn, nullptr);
+            ed.setProperty ("fadeOut", t.edit.fadeOut, nullptr);
+            ed.setProperty ("snap", t.edit.snap, nullptr);
+            ed.setProperty ("stereo", t.edit.stereo, nullptr);
+            ed.setProperty ("invert", t.edit.invert, nullptr);
+            ed.setProperty ("gain", t.edit.gain, nullptr);
+            tr.appendChild (ed, nullptr);
+        }
+
+        for (size_t k = 0; k < t.steps.size(); ++k)
         {
             juce::ValueTree st ("Steps");
-            st.setProperty ("v", floatsToString (s), nullptr);
+            st.setProperty ("v", floatsToString (t.steps[k]), nullptr);
+            if (k < t.rolls.size())
+                if (const auto r = bytesToString (t.rolls[k], 1); r.isNotEmpty())
+                    st.setProperty ("roll", r, nullptr);
+            if (k < t.tunes.size())
+                if (const auto r = bytesToString (t.tunes[k], 0); r.isNotEmpty())
+                    st.setProperty ("tune", r, nullptr);
             tr.appendChild (st, nullptr);
         }
         trs.appendChild (tr, nullptr);
@@ -325,6 +567,19 @@ juce::ValueTree Kit::toTree() const
         effects.appendChild (e, nullptr);
     }
     root.appendChild (effects, nullptr);
+
+    juce::ValueTree grs ("Grooves");
+    for (auto& g : grooves)
+    {
+        juce::ValueTree gr ("Groove");
+        gr.setProperty ("name", g.name, nullptr);
+        juce::StringArray tm, vl;
+        for (int i = 0; i < 16; ++i) { tm.add (juce::String (g.timing[(size_t) i], 3)); vl.add (juce::String (g.velocity[(size_t) i], 3)); }
+        gr.setProperty ("timing", tm.joinIntoString (" "), nullptr);
+        gr.setProperty ("velocity", vl.joinIntoString (" "), nullptr);
+        grs.appendChild (gr, nullptr);
+    }
+    root.appendChild (grs, nullptr);
     return root;
 }
 
@@ -339,6 +594,22 @@ Kit Kit::fromTree (const juce::ValueTree& root)
     k.nextId = juce::jmax (1, (int) root.getProperty ("nextId", 1));
     k.accent = stringToFloats (root.getProperty ("accent").toString(), 1.0f);
     k.accentAmount = juce::jlimit (0.0f, 1.0f, (float) root.getProperty ("accentAmount", 0.0f));
+    k.accentOn = (bool) root.getProperty ("accentOn", true);
+    k.tuning = juce::jlimit (400.0f, 480.0f, (float) root.getProperty ("tuning", 440.0f));
+
+    for (auto gr : root.getChildWithName ("Grooves"))
+    {
+        Groove g;
+        g.name = gr.getProperty ("name").toString();
+        const auto tm = juce::StringArray::fromTokens (gr.getProperty ("timing").toString(), " ", "");
+        const auto vl = juce::StringArray::fromTokens (gr.getProperty ("velocity").toString(), " ", "");
+        for (int i = 0; i < 16; ++i)
+        {
+            g.timing[(size_t) i] = juce::jlimit (-1.0f, 1.0f, tm[i].getFloatValue());
+            g.velocity[(size_t) i] = i < vl.size() ? juce::jlimit (0.0f, 1.0f, vl[i].getFloatValue()) : 1.0f;
+        }
+        k.grooves.push_back (g);
+    }
 
     for (auto p : root.getChildWithName ("Patterns"))
         k.patterns.push_back ({ juce::jlimit (1, maxSteps, (int) p.getProperty ("length", 16)) });
@@ -381,12 +652,45 @@ Kit Kit::fromTree (const juce::ValueTree& root)
         t.nudge = juce::jlimit (-1.0f, 1.0f, (float) tr.getProperty ("nudge", 0.0f));
         t.note = juce::jlimit (0, 127, (int) tr.getProperty ("note", 36));
         t.output = juce::jlimit (0, numOutputs, (int) tr.getProperty ("output", 0));
+        t.grooveName = tr.getProperty ("grooveName").toString();
+        t.groove = (int) tr.getProperty ("groove", 0);
+        if (t.groove >= 100)
+        {
+            t.groove = 0;
+            for (int g = 0; g < (int) k.grooves.size(); ++g)
+                if (k.grooves[(size_t) g].name == t.grooveName)
+                    t.groove = 100 + g;
+        }
+        else
+        {
+            t.groove = juce::jlimit (0, numBuiltInGrooves - 1, t.groove);
+        }
+
+        if (auto ed = tr.getChildWithName ("Edit"); ed.isValid())
+        {
+            auto& e = t.edit;
+            e.start = juce::jlimit (0.0f, 1.0f, (float) ed.getProperty ("start", 0.0f));
+            e.end = juce::jlimit (e.start, 1.0f, (float) ed.getProperty ("end", 1.0f));
+            e.loop = (bool) ed.getProperty ("loop", false);
+            e.loopStart = juce::jlimit (0.0f, 1.0f, (float) ed.getProperty ("loopStart", 0.5f));
+            e.loopEnd = juce::jlimit (e.loopStart, 1.0f, (float) ed.getProperty ("loopEnd", 1.0f));
+            e.fadeIn = juce::jlimit (0.0f, 2000.0f, (float) ed.getProperty ("fadeIn", 0.0f));
+            e.fadeOut = juce::jlimit (0.0f, 2000.0f, (float) ed.getProperty ("fadeOut", 0.0f));
+            e.snap = (bool) ed.getProperty ("snap", false);
+            e.stereo = juce::jlimit (0, 2, (int) ed.getProperty ("stereo", 0));
+            e.invert = (bool) ed.getProperty ("invert", false);
+            e.gain = juce::jlimit (-24.0f, 12.0f, (float) ed.getProperty ("gain", 0.0f));
+        }
 
         for (auto st : tr)
             if (st.hasType ("Steps"))
+            {
                 t.steps.push_back (stringToFloats (st.getProperty ("v").toString(), 0.0f));
+                t.rolls.push_back (stringToBytes (st.getProperty ("roll").toString(), 1, 1, 4));
+                t.tunes.push_back (stringToBytes (st.getProperty ("tune").toString(), 0, -24, 24));
+            }
 
-        t.steps.resize (k.patterns.size(), emptySteps());
+        t.fitPatterns (k.patterns.size());
         k.tracks.push_back (std::move (t));
     }
 
@@ -444,10 +748,19 @@ juce::MidiMessageSequence Kit::toMidi (int track) const
             if (v <= 0.0f)
                 continue;
 
-            const auto vel = juce::jlimit (1, 127, juce::roundToInt (127.0f * v * accentAt (pos.step)));
-            const auto start = juce::jmax (0.0, ((double) s + offsetInSteps (t, s, tempo)) * ticksPerStep);
-            seq.addEvent (juce::MidiMessage::noteOn (1, t.note, (juce::uint8) vel), start);
-            seq.addEvent (juce::MidiMessage::noteOff (1, t.note), start + ticksPerStep * 0.5);
+            const auto timing = timingOf (t, s, tempo);
+            const auto vel = juce::jlimit (1, 127, juce::roundToInt (127.0f * v * accentAt (pos.step) * timing.velocity));
+            const auto start = juce::jmax (0.0, ((double) s + timing.offset) * ticksPerStep);
+            const auto rolls = t.rollAt (pos.pattern, pos.step);
+            // Clip d'une seule piste : joué par un Simpler, dont la note de base est Do 3 (60) ;
+            // la hauteur du pas devient la note. Kit entier : la note de chaque piste (Drum Rack).
+            const auto note = track >= 0 ? juce::jlimit (0, 127, 60 + t.tuneAt (pos.pattern, pos.step)) : t.note;
+            const auto len = ticksPerStep / rolls;
+            for (int r = 0; r < rolls; ++r)
+            {
+                seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) vel), start + r * len);
+                seq.addEvent (juce::MidiMessage::noteOff (1, note), start + r * len + len * 0.5);
+            }
         }
     }
 

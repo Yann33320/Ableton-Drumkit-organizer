@@ -37,6 +37,13 @@ public:
     void setArrowColour (juce::Colour);
     std::function<void (int track)> onAssign;
 
+    // Échange à chaud : bouton à deux flèches sur chaque piste. Allumé, chaque son cliqué
+    // sur la Carte remplace celui de la piste (-1 = éteint).
+    void setHotSwapTrack (int);
+    int getHotSwapTrack() const               { return hotSwapTrack; }
+    std::function<void (int track)> onHotSwap;
+    std::function<void (int track)> onTrackSettings;  // « Réglages de la piste… » (menu)     // la piste (ou -1) vient d'être choisie
+
     // Défilement partagé avec le Séquenceur (les lignes restent alignées).
     int getScroll() const                     { return scroll; }
     void setScroll (int);
@@ -57,6 +64,7 @@ private:
     int trackAt (juce::Point<int>) const;
     juce::Rectangle<int> muteBounds (int track) const;
     juce::Rectangle<int> soloBounds (int track) const;
+    juce::Rectangle<int> swapBounds (int track) const;
     juce::Rectangle<int> padBounds (int track) const;
     juce::Rectangle<int> stripBounds (int track) const;
     int maxScroll() const;
@@ -70,8 +78,9 @@ private:
     juce::Colour arrowColour { juce::Colours::transparentBlack };
 
     int scroll = 0;
+    int hotSwapTrack = -1;
     int hoverTrack = -1, hoverStrip = -1;
-    bool hoverAdd = false;
+    bool hoverAdd = false, hoverSwap = false;
 
     int downTrack = -1, dropIndex = -1;
     bool reordering = false, downOnStrip = false, midiDragged = false;

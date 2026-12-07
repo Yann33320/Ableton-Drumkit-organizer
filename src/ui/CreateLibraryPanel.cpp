@@ -182,9 +182,9 @@ void CreateLibraryPanel::paint (juce::Graphics& g)
     g.fillAll (juce::Colours::black.withAlpha (0.6f));
 
     const auto b = box.toFloat();
-    g.setColour (juce::Colour (0xff15161b));
+    g.setColour (theme::raised.withAlpha (0.5f));
     g.fillRoundedRectangle (b, theme::mediaRadius);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.setColour (theme::text.withAlpha (0.08f));
     g.drawRoundedRectangle (b.reduced (0.5f), theme::mediaRadius, 1.0f);
 
     auto inner = box.reduced (28, 24).toFloat();

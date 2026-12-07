@@ -44,6 +44,10 @@ public:
     juce::String suggestGenre (const juce::String& path, const juce::String& root = {}) const;
     juce::StringArray genreNames() const;
 
+    // Boucle (rythme, mélodie qui se répète) ou son seul (one-shot) ? Par le nom et les dossiers
+    // (« loop », « boucle », « 120 bpm », « one shot »), sinon par la durée et le nombre d'attaques.
+    static bool isLikelyLoop (const SoundInfo&);
+
     // « Big_KickHard02.wav » → big, kick, hard, 02
     static juce::StringArray tokenise (const juce::String&);
 

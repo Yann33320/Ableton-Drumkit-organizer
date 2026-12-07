@@ -49,7 +49,7 @@ void LibrarySpace::NavButton::paintButton (juce::Graphics& g, bool over, bool)
     }
 
     auto in = r.reduced (12.0f, 0.0f);
-    const auto iconColour = active ? theme::accent : (over ? theme::text : juce::Colour (0xffc4c6cd));
+    const auto iconColour = active ? theme::accent : (over ? theme::text : theme::textDim.brighter (0.2f));
     theme::drawIcon (g, iconFor ((int) page), in.removeFromLeft (18.0f).withSizeKeepingCentre (18.0f, 18.0f), iconColour, 1.7f);
     in.removeFromLeft (12.0f);
 
@@ -76,7 +76,7 @@ void LibrarySpace::NavButton::paintButton (juce::Graphics& g, bool over, bool)
             const auto pill = in.removeFromRight (w).withSizeKeepingCentre (w, 19.0f);
             g.setColour (theme::accent);
             g.fillRoundedRectangle (pill, 9.5f);
-            g.setColour (juce::Colours::white);
+            g.setColour (theme::text);
             g.drawText (count, pill, juce::Justification::centred);
         }
         else
@@ -88,7 +88,7 @@ void LibrarySpace::NavButton::paintButton (juce::Graphics& g, bool over, bool)
     }
 
     g.setFont (active ? theme::bold (13.5f) : theme::body (13.5f));
-    g.setColour (active ? juce::Colours::white : (over ? theme::text : juce::Colour (0xffc4c6cd)));
+    g.setColour (active ? theme::text : (over ? theme::text : theme::textDim.brighter (0.2f)));
     g.drawText (getButtonText(), in, juce::Justification::centredLeft, true);
 }
 
@@ -97,7 +97,7 @@ void LibrarySpace::RoundButton::paintButton (juce::Graphics& g, bool over, bool 
     auto r = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (down ? theme::raised.darker (0.2f) : (over && isEnabled() ? theme::raised.brighter (0.1f) : theme::raised));
     g.fillEllipse (r);
-    theme::drawIcon (g, icon, r.withSizeKeepingCentre (17.0f, 17.0f), isEnabled() ? juce::Colour (0xffc4c6cd) : theme::textFaint, 1.8f);
+    theme::drawIcon (g, icon, r.withSizeKeepingCentre (17.0f, 17.0f), isEnabled() ? theme::textDim.brighter (0.2f) : theme::textFaint, 1.8f);
 }
 
 //==============================================================================
@@ -297,9 +297,9 @@ void LibrarySpace::paint (juce::Graphics& g)
     if (! helpCard.isEmpty())
     {
         auto card = helpCard.toFloat();
-        g.setColour (juce::Colour (0xff15161b));
+        g.setColour (theme::raised.withAlpha (0.5f));
         g.fillRoundedRectangle (card, 14.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.07f));
+        g.setColour (theme::text.withAlpha (0.07f));
         g.drawRoundedRectangle (card.reduced (0.5f), 14.0f, 1.0f);
 
         auto in = card.reduced (16.0f, 16.0f);

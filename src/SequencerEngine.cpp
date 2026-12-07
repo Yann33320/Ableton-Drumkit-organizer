@@ -4,12 +4,7 @@ namespace
 {
     constexpr float chokeFadeSeconds = 0.006f;
 
-    double stepOffset (const dko::Track& t, juce::int64 step, double bpm)
-    {
-        auto off = (step & 1) != 0 ? (double) t.swing * 0.5 : 0.0;
-        off += (double) t.nudge * 0.025 * bpm / 15.0;
-        return off;
-    }
+    constexpr int loopCrossfade = 256;           // échantillons de fondu au point de boucle
 }
 
 void SequencerEngine::prepare (double sampleRate)
@@ -66,7 +61,7 @@ float SequencerEngine::getActivity (int trackIndex) const
     return juce::isPositiveAndBelow (trackIndex, (int) activity.size()) ? activity[(size_t) trackIndex].load() : 0.0f;
 }
 
-void SequencerEngine::start (Voice& v, const EngineSnapshot& s, int index, float velocity) noexcept
+void SequencerEngine::start (Voice& v, const EngineSnapshot& s, int index, float velocity, int tune) noexcept
 {
     const auto* data = juce::isPositiveAndBelow (index, (int) s.samples.size()) ? s.samples[(size_t) index].get() : nullptr;
     const auto& t = s.kit.tracks[(size_t) index];
@@ -84,7 +79,18 @@ void SequencerEngine::start (Voice& v, const EngineSnapshot& s, int index, float
 
     v.data = data;
     v.reversed = t.reverse;
-    v.pos = 0.0;
+
+    // Marqueurs de la fenêtre « Édition du son » (fractions), placés dans le tampon lu.
+    const auto L = (double) juce::jmax (1, data->forward.getNumSamples() - 1);
+    const auto& e = t.edit;
+    const auto lo = juce::jlimit (0.0, 1.0, (double) e.start), hi = juce::jlimit (lo, 1.0, (double) e.end);
+    const auto ls = juce::jlimit (lo, hi, (double) e.loopStart), le = juce::jlimit (ls, hi, (double) e.loopEnd);
+    if (! t.reverse) { v.from = lo * L; v.to = hi * L; v.loopFrom = ls * L; v.loopTo = le * L; }
+    else             { v.from = (1.0 - hi) * L; v.to = (1.0 - lo) * L; v.loopFrom = (1.0 - le) * L; v.loopTo = (1.0 - ls) * L; }
+    v.loop = e.loop && (v.loopTo - v.loopFrom) > 2.0 * loopCrossfade;
+    v.released = false;
+    v.ratio = std::pow (2.0, ((double) t.pitch + (double) tune) / 12.0) * data->rate / rate;
+    v.pos = v.from;
     v.age = 0;
     v.velocity = juce::jlimit (0.0f, 1.0f, velocity);
     v.fade = 1.0f;
@@ -137,13 +143,17 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
         for (int i = 0; i < numTracks; ++i)
         {
             const auto& t = kit.tracks[(size_t) i];
-            std::array<Event, 16> events {};
+            std::array<Event, 32> events {};
             int count = 0;
-            const auto add = [&] (int offset, float vel)
+            const auto add = [&] (int offset, float vel, int tune, bool release)
             {
                 if (count < (int) events.size())
-                    events[(size_t) count++] = { juce::jlimit (0, n - 1, offset), vel };
+                    events[(size_t) count++] = { juce::jlimit (0, n - 1, offset), vel, tune, release };
             };
+
+            // Transport arrêté : les sons en boucle sortent de leur boucle.
+            if (wasRunning && ! isRunning && done == 0)
+                voices[(size_t) i].released = true;
 
             if (isRunning)
             {
@@ -151,27 +161,42 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
                 const auto last = (juce::int64) std::floor (p1 * 4.0) + 1;
                 for (auto k = first; k <= last; ++k)
                 {
-                    const auto when = ((double) k + stepOffset (t, k, bpm)) * 0.25;
-                    if (when < p0 || when >= p1)
-                        continue;
                     const auto pos = kit.locate (k);
                     const auto v = t.stepAt (pos.pattern, pos.step);
-                    if (v > 0.0f)
-                        add ((int) ((when - p0) / ppqPerSample), v * kit.accentAt (pos.step));
+                    if (v <= 0.0f)
+                        continue;
+
+                    const auto timing = kit.timingOf (t, k, bpm);
+                    const auto rolls = t.rollAt (pos.pattern, pos.step);
+                    const auto tune = t.tuneAt (pos.pattern, pos.step);
+                    for (int r = 0; r < rolls; ++r)
+                    {
+                        // Roulement : la case est rejouée 2 à 4 fois, à intervalles égaux.
+                        const auto when = ((double) k + timing.offset + (double) r / rolls) * 0.25;
+                        if (when >= p0 && when < p1)
+                            add ((int) ((when - p0) / ppqPerSample), v * kit.accentAt (pos.step) * timing.velocity, tune, false);
+                    }
                 }
             }
 
             for (const auto m : midi)
             {
                 const auto msg = m.getMessage();
-                if (msg.isNoteOn() && msg.getNoteNumber() == t.note && m.samplePosition >= done && m.samplePosition < done + n)
-                    add (m.samplePosition - done, msg.getFloatVelocity());
+                if (msg.getNoteNumber() != t.note || m.samplePosition < done || m.samplePosition >= done + n)
+                    continue;
+                if (msg.isNoteOn())
+                    add (m.samplePosition - done, msg.getFloatVelocity(), 0, false);
+                else if (msg.isNoteOff())
+                    add (m.samplePosition - done, 0.0f, 0, true);     // note relâchée : fin de la boucle
             }
 
             if (done == 0)
                 for (int u = 0; u < numUi; ++u)
                     if (uiTriggers[(size_t) u].first == i)
-                        add (0, uiTriggers[(size_t) u].second);
+                    {
+                        const auto vel = uiTriggers[(size_t) u].second;
+                        add (0, juce::jmax (0.0f, vel), 0, vel < 0.0f);   // vélocité négative : relâchement
+                    }
 
             std::sort (events.begin(), events.begin() + count, [] (const Event& a, const Event& b) { return a.offset < b.offset; });
             renderTrack (i, s, voices[(size_t) i], events.data(), count, out, done, n);
@@ -179,6 +204,7 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
 
         if (isRunning)
             currentStep = (juce::int64) std::floor (p1 * 4.0);
+        wasRunning = isRunning;
 
         ppq = p1;
         done += n;
@@ -210,42 +236,81 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
     auto* L = trackBuffer.getWritePointer (0);
     auto* R = trackBuffer.getWritePointer (1);
 
-    const auto pitchRatio = std::pow (2.0, (double) t.pitch / 12.0);
     const auto attackSamples = (double) t.attack * 0.1 * rate;
     const auto decaySeconds = t.decay >= 0.999f ? -1.0 : 0.01 + (double) (t.decay * t.decay) * 2.0;
     const auto exponent = 0.5 + (double) t.curve * 3.5;
     const auto fadeStep = 1.0f / (chokeFadeSeconds * (float) rate);
+    const auto& ed = t.edit;
+    const auto fadeInSamples = (double) ed.fadeIn * 0.001 * rate;
+    const auto editGain = juce::Decibels::decibelsToGain (ed.gain) * (ed.invert ? -1.0f : 1.0f);
 
     int e = 0;
     for (int i = 0; i < n; ++i)
     {
         while (e < numEvents && events[e].offset <= i)
-            start (v, s, index, events[e++].velocity);
+        {
+            const auto& ev = events[e++];
+            if (ev.release) v.released = true;
+            else            start (v, s, index, ev.velocity, ev.tune);
+        }
 
         if (! v.active || v.data == nullptr)
             continue;
 
         const auto& buf = v.reversed ? v.data->reversed : v.data->forward;
         const auto len = buf.getNumSamples();
-        const auto p = (int) v.pos;
+        const auto chans = buf.getNumChannels();
+        const auto* a = buf.getReadPointer (0);
+        const auto* b = buf.getReadPointer (juce::jmin (1, chans - 1));
 
-        if (p >= len - 1)
+        // Boucle : arrivé à la fin de la boucle, on revient à son début (tant que la note est tenue).
+        const auto looping = v.loop && ! v.released;
+        if (looping && v.pos >= v.loopTo)
+            v.pos -= (v.loopTo - v.loopFrom);
+
+        const auto p = (int) v.pos;
+        if (p >= len - 1 || (! looping && v.pos >= v.to))
         {
             v.active = false;
             continue;
         }
 
-        const auto frac = (float) (v.pos - p);
-        const auto chans = buf.getNumChannels();
-        const auto* a = buf.getReadPointer (0);
-        const auto* b = buf.getReadPointer (juce::jmin (1, chans - 1));
-        auto l = a[p] + frac * (a[p + 1] - a[p]);
-        auto r = b[p] + frac * (b[p + 1] - b[p]);
+        const auto read = [&] (double at, float& l, float& r)
+        {
+            const auto q = juce::jlimit (0, len - 2, (int) at);
+            const auto f = (float) (at - q);
+            l = a[q] + f * (a[q + 1] - a[q]);
+            r = b[q] + f * (b[q + 1] - b[q]);
+        };
+
+        float l, r;
+        read (v.pos, l, r);
+
+        // Fondu au point de boucle : la fin de la boucle se mêle à son début, sans clic.
+        if (looping && v.pos > v.loopTo - loopCrossfade)
+        {
+            const auto w = (float) ((v.pos - (v.loopTo - loopCrossfade)) / loopCrossfade);
+            float l2, r2;
+            read (v.pos - (v.loopTo - v.loopFrom), l2, r2);
+            l = l * (1.0f - w) + l2 * w;
+            r = r * (1.0f - w) + r2 * w;
+        }
+
+        if (ed.stereo == 1)      std::swap (l, r);
+        else if (ed.stereo == 2) l = r = 0.5f * (l + r);
 
         // Enveloppe : attaque, puis chute plus ou moins sèche jusqu'à la longueur choisie.
         double env = 1.0;
         if (attackSamples > 1.0 && (double) v.age < attackSamples)
             env = (double) v.age / attackSamples;
+        if (fadeInSamples > 1.0 && (double) v.age < fadeInSamples)
+            env *= (double) v.age / fadeInSamples;
+        if (ed.fadeOut > 0.0f && ! looping)
+        {
+            const auto remain = (v.to - v.pos) / (v.data->rate * (double) ed.fadeOut * 0.001);
+            if (remain < 1.0)
+                env *= juce::jmax (0.0, remain);
+        }
         if (decaySeconds > 0.0)
         {
             const auto tSec = (double) v.age / rate;
@@ -267,11 +332,11 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, Voice& v,
             }
         }
 
-        const auto g = (float) env * v.fade;
+        const auto g = (float) env * v.fade * editGain;
         L[i] = l * g;
         R[i] = r * g;
 
-        v.pos += pitchRatio * v.data->rate / rate;
+        v.pos += v.ratio;
         ++v.age;
     }
 

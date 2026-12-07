@@ -8,7 +8,7 @@ namespace Category
     juce::String name (int id)
     {
         static const char* names[] = { "Kick", "Snare", "Clap", "Hi-hat fermé", "Hi-hat ouvert", "Cymbale", "Tom",
-                                       "Percussion", "808 et basse", "FX", "Voix", "Non classé" };
+                                       "Percussion", "808", "FX", "Voix", "Non classé" };
         return juce::isPositiveAndBelow (id, (int) count) ? juce::String::fromUTF8 (names[id]) : juce::String();
     }
 
@@ -38,7 +38,7 @@ namespace
         "Tom: tom, toms, floor tom, tomtom\n"
         "Percussion: perc, percs, percussion, shaker, tambourine, tamb, conga, bongo, cowbell, rim, rimshot, clave, "
         "woodblock, block, triangle, guiro, cabasa, timbale, maracas, bell\n"
-        "808 et basse: 808, 808s, sub, bass, reese, 909 bass\n"
+        "808: 808, 808s, sub, bass, reese, 909 bass\n"
         "FX: fx, sfx, riser, rise, sweep, impact, downlifter, uplifter, noise, transition, whoosh, reverse, rev, glitch\n"
         "Voix: vox, vocal, vocals, voice, chant, shout, adlib, adlibs, phrase, spoken, choir\n";
 

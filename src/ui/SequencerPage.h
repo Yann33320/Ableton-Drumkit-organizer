@@ -24,6 +24,10 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
     void syncScroll();                     // la colonne des pistes a défilé
+    void importGroove (int track);         // choisir un .agr ; l'appliquer à la piste (si track >= 0)
+    void showGroovePool (juce::Component& anchor);   // fenêtre des grooves utilisés dans le kit
+
+    std::function<void (int)> onEditSound; // clic sur la forme d'onde d'une piste
     void selectPattern (int);
     void closePluginWindows();
 
@@ -60,6 +64,8 @@ private:
     juce::OwnedArray<EffectSlot> effects;
 
     juce::ComboBox lengthBox, signatureBox;
+    juce::TextButton groovesButton { "Grooves" };
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::OwnedArray<juce::TextButton> pageButtons;
     int page = 0;
 

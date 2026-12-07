@@ -263,7 +263,7 @@ void TrackColumn::paint (juce::Graphics& g)
         const auto add = addButtonBounds().toFloat();
         g.setColour (hoverAdd ? theme::raised : juce::Colours::transparentBlack);
         g.fillRoundedRectangle (add, theme::radius);
-        g.setColour (juce::Colours::white.withAlpha (hoverAdd ? 0.25f : 0.12f));
+        g.setColour (theme::text.withAlpha (hoverAdd ? 0.25f : 0.12f));
         juce::Path outline;
         outline.addRoundedRectangle (add.reduced (0.5f), theme::radius);
         const float dashes[] = { 4.0f, 4.0f };
@@ -291,9 +291,9 @@ void TrackColumn::paintMiniMap (juce::Graphics& g, juce::Rectangle<int> area)
 
     auto in = area.reduced (22, 18);
     const auto circle = in.removeFromLeft (in.getHeight()).toFloat();
-    g.setColour (juce::Colour (0xff08090c));
+    g.setColour (theme::background.darker (0.25f));
     g.fillEllipse (circle);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.setColour (theme::text.withAlpha (0.07f));
     g.drawEllipse (circle.reduced (0.5f), 1.0f);
 
     // Positions sur la carte des sons des pistes.
@@ -335,7 +335,7 @@ void TrackColumn::paintMiniMap (juce::Graphics& g, juce::Rectangle<int> area)
             g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (c));
             if (selected)
             {
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::text);
                 g.drawEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre (c), 1.0f);
             }
             ++shown;

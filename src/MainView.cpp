@@ -41,7 +41,7 @@ public:
             const auto active = ! owner.libraryOpen && (int) owner.tab == i;
             if (active)
             {
-                g.setColour (juce::Colours::white);
+                g.setColour (theme::text);
                 g.fillRoundedRectangle (t, 11.0f);
             }
             g.setColour (active ? theme::background : (hover == i ? theme::text : theme::textDim));
@@ -122,7 +122,7 @@ public:
         auto sw = r.removeFromLeft (38.0f).withSizeKeepingCentre (38.0f, 22.0f);
         g.setColour (on ? theme::accent : theme::raised.brighter (0.1f));
         g.fillRoundedRectangle (sw, 11.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::text);
         g.fillEllipse (juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ on ? sw.getRight() - 11.0f : sw.getX() + 11.0f, sw.getCentreY() }));
         g.setFont (theme::body (13.0f));
         g.setColour (on ? theme::text : theme::textDim);
@@ -150,9 +150,9 @@ public:
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         const auto on = owner.libraryOpen;
-        g.setColour (on ? juce::Colours::white : (over ? theme::raised.brighter (0.1f) : theme::raised));
+        g.setColour (on ? theme::text : (over ? theme::raised.brighter (0.1f) : theme::raised));
         g.fillRoundedRectangle (r, 14.0f);
-        g.setColour (on ? juce::Colours::transparentBlack : juce::Colours::white.withAlpha (0.07f));
+        g.setColour (on ? juce::Colours::transparentBlack : theme::text.withAlpha (0.07f));
         g.drawRoundedRectangle (r, 14.0f, 1.0f);
 
         auto in = r.reduced (14.0f, 0.0f);
@@ -168,7 +168,7 @@ public:
             const auto pill = in.removeFromRight (w).withSizeKeepingCentre (w, 20.0f);
             g.setColour (theme::accent);
             g.fillRoundedRectangle (pill, 10.0f);
-            g.setColour (juce::Colours::white);
+            g.setColour (theme::text);
             g.drawText (text, pill, juce::Justification::centred);
             in.removeFromRight (6.0f);
         }
@@ -280,9 +280,9 @@ public:
     {
         g.fillAll (juce::Colours::black.withAlpha (0.6f));
         const auto c = card().toFloat();
-        g.setColour (juce::Colour (0xff121318));
+        g.setColour (theme::raised.withAlpha (0.35f));
         g.fillRoundedRectangle (c, theme::mediaRadius);
-        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.setColour (theme::text.withAlpha (0.08f));
         g.drawRoundedRectangle (c.reduced (0.5f), theme::mediaRadius, 1.0f);
 
         // Bandeau en dégradé en haut de la carte.
@@ -388,6 +388,7 @@ Workspace::Workspace (PluginProcessor& p)
     };
 
     library.getSettingsPage().onWhatsNew = [this] { showWhatsNew(); };
+    sequencerPage.onEditSound = [this] (int t) { openSampleEditor (t); };
 
     kit.addChangeListener (this);
     state.addChangeListener (this);
@@ -479,6 +480,17 @@ void Workspace::showWhatsNew()
     whatsNew->setBounds (getLocalBounds());
 }
 
+void Workspace::openSampleEditor (int track)
+{
+    if (! juce::isPositiveAndBelow (track, (int) kit.get().tracks.size()))
+        return;
+    sampleEditor = std::make_unique<SampleEditor> (kit, processor.getEngine(), state, track);
+    sampleEditor->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->sampleEditor.reset(); safe->grabKeyboardFocus(); } }); };
+    addAndMakeVisible (*sampleEditor);
+    sampleEditor->setBounds (getLocalBounds());
+    sampleEditor->grabKeyboardFocus();
+}
+
 void Workspace::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     kitName.setButtonText (kit.get().name);
@@ -549,6 +561,8 @@ void Workspace::resized()
         splash->setBounds (getLocalBounds());
     if (whatsNew != nullptr)
         whatsNew->setBounds (getLocalBounds());
+    if (sampleEditor != nullptr)
+        sampleEditor->setBounds (getLocalBounds());
 }
 
 void Workspace::paint (juce::Graphics& g)

@@ -726,7 +726,7 @@ void MapPage::Canvas::rebuildCache()
 void MapPage::Canvas::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff08090c));
+    g.setColour (theme::background.darker (0.25f));
     g.fillRoundedRectangle (area, theme::mediaRadius);
 
     const auto results = owner.results;
@@ -787,10 +787,10 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         g.fillEllipse (p.x - 13.0f, p.y - 13.0f, 26.0f, 26.0f);
         g.setColour (c);
         g.fillEllipse (p.x - 6.0f, p.y - 6.0f, 12.0f, 12.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::text);
         g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
         g.setFont (theme::bold (12.5f));
-        g.setColour (juce::Colours::white.withAlpha (0.92f));
+        g.setColour (theme::text.withAlpha (0.92f));
         g.drawText (Category::name (category), juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
     }
     const auto reduce = owner.state.getSettings().reduceAnimations;
@@ -820,11 +820,11 @@ void MapPage::Canvas::paint (juce::Graphics& g)
                 continue;
             const auto p = pointOf (nb.index);
             const auto end = s + (p - s) * appear;
-            g.setColour (juce::Colours::white.withAlpha (nb.index == owner.previewed ? 0.7f : 0.22f));
+            g.setColour (theme::text.withAlpha (nb.index == owner.previewed ? 0.7f : 0.22f));
             g.drawLine ({ s, end }, nb.index == owner.previewed ? 1.5f : 1.0f);
             g.setColour (owner.colourOf (nb.index));
             g.fillEllipse (p.x - r - 1.0f, p.y - r - 1.0f, (r + 1.0f) * 2.0f, (r + 1.0f) * 2.0f);
-            g.setColour (juce::Colours::white.withAlpha (0.6f));
+            g.setColour (theme::text.withAlpha (0.6f));
             g.drawEllipse (p.x - r - 3.0f, p.y - r - 3.0f, (r + 3.0f) * 2.0f, (r + 3.0f) * 2.0f, 1.0f);
         }
 
@@ -834,7 +834,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         g.fillEllipse (s.x - ring, s.y - ring, ring * 2.0f, ring * 2.0f);
         g.setColour (sc);
         g.fillEllipse (s.x - 6.0f, s.y - 6.0f, 12.0f, 12.0f);
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::text);
         g.drawEllipse (s.x - 7.0f, s.y - 7.0f, 14.0f, 14.0f, 1.5f);
         g.drawEllipse (s.x - ring, s.y - ring, ring * 2.0f, ring * 2.0f, 2.0f);
     }
@@ -906,7 +906,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
         juce::Path dashed;
         const float dashes[] = { 4.0f, 4.0f };
         juce::PathStrokeType (1.2f).createDashedStroke (dashed, line, dashes, 2);
-        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.setColour (theme::text.withAlpha (0.55f));
         g.fillPath (dashed);
 
         for (int k = 0; k < (int) owner.history.size(); ++k)
@@ -918,7 +918,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
             const auto current = k == owner.historyPos;
             g.setColour (theme::background);
             g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p));
-            g.setColour (current ? theme::accent : juce::Colours::white.withAlpha (0.8f));
+            g.setColour (current ? theme::accent : theme::text.withAlpha (0.8f));
             g.drawEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (p), 1.5f);
             g.setFont (theme::mono (10.0f));
             g.drawText (juce::String (k + 1), juce::Rectangle<float> (p.x + 6.0f, p.y - 18.0f, 24.0f, 12.0f), juce::Justification::centredLeft);
@@ -941,7 +941,7 @@ void MapPage::Canvas::paint (juce::Graphics& g)
             g.fillEllipse (p.x - 12.0f, p.y - 12.0f, 24.0f, 24.0f);
             g.setColour (c);
             g.fillEllipse (p.x - 5.5f, p.y - 5.5f, 11.0f, 11.0f);
-            g.setColour (juce::Colours::white);
+            g.setColour (theme::text);
             g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.8f);
             g.setFont (theme::bold (12.5f));
             g.drawText (t.name, juce::Rectangle<float> (p.x + 11.0f, p.y - 9.0f, 140.0f, 18.0f), juce::Justification::centredLeft, false);
@@ -1207,9 +1207,9 @@ int MapPage::SimilarityBar::dotAt (juce::Point<float> p) const
 void MapPage::SimilarityBar::paint (juce::Graphics& g)
 {
     auto bar = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff111218).withAlpha (0.94f));
+    g.setColour (theme::panel.withAlpha (0.94f));
     g.fillRoundedRectangle (bar, 14.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.07f));
+    g.setColour (theme::text.withAlpha (0.07f));
     g.drawRoundedRectangle (bar.reduced (0.5f), 14.0f, 1.0f);
 
     g.setFont (theme::body (13.0f));
@@ -1243,7 +1243,7 @@ void MapPage::SimilarityBar::paint (juce::Graphics& g)
         return;
     }
 
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.setColour (theme::text.withAlpha (0.08f));
     g.fillRect (area.getX(), area.getCentreY() - 0.5f, area.getWidth(), 1.0f);
     for (int k = 0; k < (int) nbs.size(); ++k)
     {
@@ -1255,7 +1255,7 @@ void MapPage::SimilarityBar::paint (juce::Graphics& g)
             g.setColour (owner.colourOf (nbs[(size_t) k].index).withAlpha (0.35f));
             g.fillEllipse (juce::Rectangle<float> (size + 8.0f, size + 8.0f).withCentre (c));
         }
-        g.setColour (active ? juce::Colours::white : owner.colourOf (nbs[(size_t) k].index).withAlpha (0.9f));
+        g.setColour (active ? theme::text : owner.colourOf (nbs[(size_t) k].index).withAlpha (0.9f));
         g.fillEllipse (juce::Rectangle<float> (size, size).withCentre (c));
     }
 }

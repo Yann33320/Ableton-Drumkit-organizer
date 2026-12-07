@@ -9,6 +9,7 @@
 #include "ui/SequencerPage.h"
 #include "ui/LibrarySpace.h"
 #include "ui/CreateLibraryPanel.h"
+#include "ui/SampleEditor.h"
 
 class PluginProcessor;
 
@@ -35,6 +36,7 @@ public:
     void openLibrary (LibrarySpace::Page);
     void closeLibrary();
     void showWhatsNew();
+    void openSampleEditor (int track);
 
     class TabBar;
     class TempoBox;
@@ -73,6 +75,7 @@ private:
     juce::TextButton kitName, loadButton { "Charger" }, saveButton { "Enregistrer" };
     std::unique_ptr<Splash> splash;
     std::unique_ptr<WhatsNew> whatsNew;
+    std::unique_ptr<SampleEditor> sampleEditor;
     std::unique_ptr<juce::FileChooser> chooser;
 
     std::vector<std::pair<int, std::vector<float>>> clipboard;   // pattern copié : (id de piste, cases)

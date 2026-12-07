@@ -1,20 +1,55 @@
 #include "Theme.h"
+#include <BinaryData.h>
 
 namespace theme
 {
 juce::Colour categoryColour (int category)
 {
     // Kick, Snare, Clap, Hi-hat fermé, Hi-hat ouvert, Cymbale, Tom, Perc, 808, FX, Voix, Non classé
-    static const juce::uint32 colours[] = { 0xffff4d6d, 0xff3d8bff, 0xffffb02e, 0xff2ee6a8, 0xff35d0ff, 0xff9aa0ad,
-                                            0xffff7a3d, 0xffb36bff, 0xffff4fb0, 0xff6f6bff, 0xff7ce04b, 0xff6c7079 };
+    // (palette « Ambre » : 12 couleurs bien distinctes, validées par Yann le 07/12/2026).
+    static const juce::uint32 colours[] = { 0xffe0503a, 0xffd9a93a, 0xff8c9be8, 0xffa3c25c, 0xff3fb8b0, 0xffe6e1d3,
+                                            0xffc2307a, 0xff9b6fd6, 0xff3a5fc8, 0xff8a5a36, 0xfff29bc4, 0xff7e7a72 };
     return juce::Colour (colours[juce::jlimit (0, 11, category)]);
 }
 
-juce::Font title (float size)  { return juce::FontOptions (size, juce::Font::bold).withKerningFactor (-0.02f); }
-juce::Font body (float size)   { return juce::FontOptions (size); }
-juce::Font bold (float size)   { return juce::FontOptions (size, juce::Font::bold); }
-juce::Font mono (float size)   { return juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::plain); }
-juce::Font label (float size)  { return juce::FontOptions (size, juce::Font::bold).withKerningFactor (0.09f); }
+//==============================================================================
+// Polices embarquées : chargées une seule fois.
+namespace
+{
+    juce::Typeface::Ptr load (const void* data, int size)
+    {
+        return juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
+    }
+
+    struct Faces
+    {
+        juce::Typeface::Ptr regular  = load (BinaryData::InterRegular_ttf, BinaryData::InterRegular_ttfSize);
+        juce::Typeface::Ptr semibold = load (BinaryData::InterSemiBold_ttf, BinaryData::InterSemiBold_ttfSize);
+        juce::Typeface::Ptr boldFace = load (BinaryData::InterBold_ttf, BinaryData::InterBold_ttfSize);
+        juce::Typeface::Ptr monoFace = load (BinaryData::JetBrainsMonoRegular_ttf, BinaryData::JetBrainsMonoRegular_ttfSize);
+    };
+
+    const Faces& faces()
+    {
+        static Faces f;
+        return f;
+    }
+
+    juce::Font make (const juce::Typeface::Ptr& face, float size, juce::Font::FontStyleFlags fallbackStyle = juce::Font::plain)
+    {
+        if (face != nullptr)
+            return juce::Font (juce::FontOptions (face).withHeight (size));
+        return juce::FontOptions (size, fallbackStyle);
+    }
+}
+
+juce::Typeface::Ptr defaultTypeface (bool boldWeight)  { return boldWeight ? faces().semibold : faces().regular; }
+
+juce::Font title (float size)  { return make (faces().boldFace, size, juce::Font::bold).withExtraKerningFactor (-0.02f); }
+juce::Font body (float size)   { return make (faces().regular, size); }
+juce::Font bold (float size)   { return make (faces().semibold, size, juce::Font::bold); }
+juce::Font mono (float size)   { return make (faces().monoFace, size); }
+juce::Font label (float size)  { return make (faces().semibold, size, juce::Font::bold).withExtraKerningFactor (0.09f); }
 
 void drawLed (juce::Graphics& g, juce::Point<float> c, juce::Colour colour, bool on, float size)
 {
@@ -78,14 +113,14 @@ void drawLine (juce::Graphics& g, juce::Rectangle<float> r, bool vertical)
 
 juce::ColourGradient mainGradient (juce::Rectangle<float> r)
 {
-    juce::ColourGradient grad (accent, r.getX(), r.getCentreY(), lime, r.getRight(), r.getCentreY(), false);
-    grad.addColour (0.7, juce::Colour (0xff4fd18b));
+    juce::ColourGradient grad (accentDark, r.getX(), r.getCentreY(), lime, r.getRight(), r.getCentreY(), false);
+    grad.addColour (0.55, accent);
     return grad;
 }
 
 void drawLogo (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    g.setGradientFill (juce::ColourGradient (accent, r.getX(), r.getY(), lime, r.getRight(), r.getBottom(), false));
+    g.setGradientFill (juce::ColourGradient (accentDark, r.getX(), r.getY(), lime, r.getRight(), r.getBottom(), false));
     g.fillRoundedRectangle (r, r.getWidth() * 0.3f);
 
     const auto pad = r.getWidth() * 0.23f, gap = r.getWidth() * 0.1f;
@@ -94,7 +129,7 @@ void drawLogo (juce::Graphics& g, juce::Rectangle<float> r)
     {
         const juce::Rectangle<float> c (r.getX() + pad + (float) (i % 2) * (cell + gap),
                                         r.getY() + pad + (float) (i / 2) * (cell + gap), cell, cell);
-        g.setColour (i == 0 ? juce::Colours::white : juce::Colours::black.withAlpha (0.55f));
+        g.setColour (i == 0 ? theme::text : juce::Colours::black.withAlpha (0.55f));
         g.fillRoundedRectangle (c, 2.0f);
     }
 }
@@ -212,6 +247,16 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             g.setColour (c); g.fillPath (t);
             return;
         }
+        case 22: // Fermer : croix
+            p.startNewSubPath (6, 6); p.lineTo (18, 18);
+            p.startNewSubPath (18, 6); p.lineTo (6, 18);
+            break;
+        case 23: // Échange à chaud : deux flèches qui tournent
+            p.addCentredArc (12, 12, 7.5f, 7.5f, 0.0f, -1.2f, 1.75f, true);
+            p.startNewSubPath (15.0f, 2.8f); p.lineTo (18.6f, 4.4f); p.lineTo (17.6f, 8.4f);
+            p.addCentredArc (12, 12, 7.5f, 7.5f, 0.0f, 1.94f, 4.89f, true);
+            p.startNewSubPath (9.0f, 21.2f); p.lineTo (5.4f, 19.6f); p.lineTo (6.4f, 15.6f);
+            break;
         default: // Actualiser : flèche circulaire
             p.addCentredArc (12, 12, 7, 7, 0.0f, 0.5f, juce::MathConstants<float>::twoPi - 0.3f, true);
             p.startNewSubPath (19.5f, 3.5f); p.lineTo (19.5f, 8.0f); p.lineTo (15.0f, 8.0f);
@@ -256,6 +301,15 @@ void makeWhite (juce::Button& b)    { b.getProperties().set ("style", "white"); 
 void makeChip (juce::Button& b)     { b.getProperties().set ("style", "chip"); }
 
 //==============================================================================
+juce::Typeface::Ptr LookAndFeel::getTypefaceForFont (const juce::Font& f)
+{
+    // Toute police « par défaut » devient Inter : même rendu partout, sans police système.
+    if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName())
+        if (auto face = theme::defaultTypeface (f.isBold()))
+            return face;
+    return LookAndFeel_V4::getTypefaceForFont (f);
+}
+
 LookAndFeel::LookAndFeel()
 {
     setColour (juce::ResizableWindow::backgroundColourId, background);
@@ -276,11 +330,11 @@ LookAndFeel::LookAndFeel()
     setColour (juce::TooltipWindow::backgroundColourId, raised);
     setColour (juce::TooltipWindow::textColourId, text);
     setColour (juce::TooltipWindow::outlineColourId, border);
-    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff15161b));
+    setColour (juce::PopupMenu::backgroundColourId, theme::raised.withAlpha (0.5f));
     setColour (juce::PopupMenu::textColourId, text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, raised);
-    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
-    setColour (juce::AlertWindow::backgroundColourId, juce::Colour (0xff15161b));
+    setColour (juce::PopupMenu::highlightedTextColourId, theme::text);
+    setColour (juce::AlertWindow::backgroundColourId, theme::raised.withAlpha (0.5f));
     setColour (juce::AlertWindow::textColourId, text);
     setColour (juce::AlertWindow::outlineColourId, border);
     setColour (juce::ComboBox::backgroundColourId, raised);
@@ -310,7 +364,7 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
         g.fillRoundedRectangle (r, radius);
         if (enabled && (over || down))
         {
-            g.setColour (down ? juce::Colours::black.withAlpha (0.12f) : juce::Colours::white.withAlpha (0.1f));
+            g.setColour (down ? juce::Colours::black.withAlpha (0.12f) : theme::text.withAlpha (0.1f));
             g.fillRoundedRectangle (r, radius);
         }
         return;
@@ -330,7 +384,7 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
 
     if (style == "white")
     {
-        g.setColour ((over && enabled ? juce::Colours::white : juce::Colour (0xfff2f3f5)).withMultipliedAlpha (alpha));
+        g.setColour ((over && enabled ? theme::text : theme::text).withMultipliedAlpha (alpha));
         g.fillRoundedRectangle (r, 9.0f);
         return;
     }
@@ -338,7 +392,7 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
     if (style == "chip")
     {
         const auto on = b.getToggleState();
-        g.setColour (on ? juce::Colours::white : (over ? raised.brighter (0.08f) : raised));
+        g.setColour (on ? theme::text : (over ? raised.brighter (0.08f) : raised));
         g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
         return;
     }
@@ -349,7 +403,7 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
 
     g.setColour (fill.withMultipliedAlpha (alpha));
     g.fillRoundedRectangle (r, radius);
-    g.setColour (b.getToggleState() ? accent : juce::Colours::white.withAlpha (over && enabled ? 0.12f : 0.07f));
+    g.setColour (b.getToggleState() ? accent : theme::text.withAlpha (over && enabled ? 0.12f : 0.07f));
     g.drawRoundedRectangle (r, radius, 1.0f);
 }
 
@@ -359,11 +413,11 @@ void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, 
     const auto primary = (bool) b.getProperties()["primary"];
     auto colour = text;
 
-    if (primary)                                     colour = juce::Colour (0xff06120a);
+    if (primary)                                     colour = onAccent;
     else if (style == "solid")                       colour = onAccent;
     else if (style == "white")                       colour = background;
     else if (style == "chip" && b.getToggleState())  colour = background;
-    else if (b.getToggleState())                     colour = juce::Colours::white;
+    else if (b.getToggleState())                     colour = theme::text;
 
     if (! b.isEnabled())
         colour = colour.withMultipliedAlpha (0.5f);
@@ -380,7 +434,7 @@ void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
 
     g.setColour (b.getToggleState() ? accent : raised);
     g.fillRoundedRectangle (box, 4.0f);
-    g.setColour (b.getToggleState() ? accent : (over ? textDim : juce::Colours::white.withAlpha (0.14f)));
+    g.setColour (b.getToggleState() ? accent : (over ? textDim : theme::text.withAlpha (0.14f)));
     g.drawRoundedRectangle (box, 4.0f, 1.0f);
 
     if (b.getToggleState())
@@ -411,7 +465,7 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
 
     juce::Path ring;
     ring.addCentredArc (c.x, c.y, radiusK, radiusK, 0.0f, start, end, true);
-    g.setColour (juce::Colours::white.withAlpha (0.12f));
+    g.setColour (theme::text.withAlpha (0.12f));
     g.strokePath (ring, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
     if (std::abs (angle - from) > 0.01f)
@@ -423,7 +477,7 @@ void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int 
     }
 
     const auto dot = c.getPointOnCircumference (radiusK, angle);
-    g.setColour (juce::Colours::white);
+    g.setColour (theme::text);
     g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (dot));
 }
 
@@ -437,17 +491,17 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int 
         const auto bipolar = (bool) s.getProperties()["bipolar"];
         const auto cy = (float) y + (float) h * 0.5f;
         const juce::Rectangle<float> line ((float) x, cy - 1.0f, (float) w, 2.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.setColour (theme::text.withAlpha (0.12f));
         g.fillRoundedRectangle (line, 1.0f);
         const auto origin = bipolar ? line.getCentreX() : line.getX();
         g.setColour (s.isEnabled() ? colour : textDim);
         g.fillRoundedRectangle (juce::Rectangle<float> (juce::jmin (origin, pos), cy - 1.0f, std::abs (pos - origin), 2.0f), 1.0f);
         if (bipolar)
         {
-            g.setColour (juce::Colours::white.withAlpha (0.35f));
+            g.setColour (theme::text.withAlpha (0.35f));
             g.fillRect (line.getCentreX() - 0.5f, cy - 4.0f, 1.0f, 8.0f);
         }
-        g.setColour (juce::Colours::white);
+        g.setColour (theme::text);
         g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ pos, cy }));
         juce::ignoreUnused (minPos, maxPos, style);
         return;
@@ -465,7 +519,7 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int 
     const auto thumb = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ pos, cy });
     g.setColour (accent.withAlpha (0.25f));
     g.fillEllipse (thumb.expanded (3.0f));
-    g.setColour (juce::Colours::white);
+    g.setColour (theme::text);
     g.fillEllipse (thumb);
 }
 

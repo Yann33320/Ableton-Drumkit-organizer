@@ -10,10 +10,20 @@ namespace dko
 namespace Category
 {
     // L'ordre est celui des pads de la page Tri ; le nom sert aussi de dossier dans la bibliothèque propre.
-    enum Id { kick, snare, clap, closedHat, openHat, cymbal, tom, perc, bass808, fx, vocal, unsorted, count };
+    // 3.3.1 : 8 places pour des catégories créées par l'utilisateur (log drum, one shots…),
+    // après « Non classé ». Toutes les catégories peuvent être renommées et recolorées.
+    enum Id { kick, snare, clap, closedHat, openHat, cymbal, tom, perc, bass808, fx, vocal, unsorted,
+              firstCustom, count = firstCustom + 8 };
 
-    juce::String name (int id);
-    int fromName (const juce::String&);   // -1 si inconnu
+    juce::String name (int id);           // nom affiché (renommé par l'utilisateur, sinon par défaut)
+    juce::String defaultName (int id);    // nom d'origine (vide pour une place perso libre)
+    juce::String key (int id);            // nom stable, enregistré dans les réglages (ne change pas au renommage)
+    int fromName (const juce::String&);   // nom affiché, nom d'origine ou clé ; -1 si inconnu
+    bool isUsed (int id);                 // catégorie d'origine, ou place perso créée
+    juce::uint32 colourOverride (int id); // 0 = couleur d'origine
+
+    // Réglages de l'utilisateur : noms (vide = d'origine) et couleurs (0 = d'origine), par id.
+    void setCustomisation (const juce::StringArray& names, const juce::Array<juce::int64>& colours);
 }
 
 struct Suggestion

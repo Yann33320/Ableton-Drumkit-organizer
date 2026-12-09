@@ -7,6 +7,8 @@
 // ses sons à droite, chacun avec sa catégorie suggérée (LED ambre « à vérifier » quand l'outil
 // hésite), écoute en un clic et correction avec « Changer ». Seuls les sons qui iront dans la
 // bibliothèque propre sont listés (les doublons écartés n'y sont pas).
+// 3.3.1 : clic droit sur un pad : renommer, changer sa couleur ; « + Nouvelle catégorie » en
+// crée une (8 au plus), qu'on peut supprimer ensuite (ses sons repassent en « Non classé »).
 class SortPage final : public juce::Component,
                        private juce::ChangeListener,
                        private juce::ListBoxModel
@@ -24,9 +26,10 @@ private:
     {
         Pad (SortPage&, int category);
         void paintButton (juce::Graphics&, bool over, bool down) override;
+        void clicked (const juce::ModifierKeys&) override;
 
         SortPage& owner;
-        int category;
+        int category;                                // -1 : « + Nouvelle catégorie »
     };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
@@ -39,6 +42,8 @@ private:
     void selectPad (int category);
     void changeCategory (std::vector<int> sounds, juce::Component* anchor);
     void chooseKitGenre();
+    void showPadMenu (int category, juce::Component* anchor);   // renommer, couleur, supprimer
+    void askName (const juce::String& title, const juce::String& current, std::function<void (juce::String)> done);
     bool passesFilters (int sound) const;
 
     AppState& state;
@@ -49,6 +54,8 @@ private:
     int playingRow = -1;
 
     juce::OwnedArray<Pad> pads;
+    Pad newPad { *this, -1 };
+    std::unique_ptr<juce::AlertWindow> nameWindow;
     juce::ComboBox genreFilter, kitFilter;
     juce::StringArray kitPaths;                     // dans l'ordre de kitFilter (id - 2)
     juce::TextButton kitGenreButton;

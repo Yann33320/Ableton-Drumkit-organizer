@@ -58,7 +58,7 @@ namespace
 
 juce::String filterTypeName (int type)
 {
-    static const char* names[] = { "SVF", "MS2", "DFM", "PRD", "Diode" };
+    static const char* names[] = { "SVF", "MS2", "DFM", "PRD", "Diode", "OTA", "Comb" };
     return names[juce::jlimit (0, numFilterTypes - 1, type)];
 }
 
@@ -69,7 +69,9 @@ juce::String filterTypeDescription (int type)
         u8"Sallen-Key façon MS-20 : la résonance est écrêtée en douceur, grain et mordant. Idéal snares, hats, breaks.",
         u8"Saturation réinjectée, progressive et chaude : épaissit kicks et toms en gardant la dynamique.",
         u8"Filtre en échelle (ladder) : résonance forte jusqu'à l'auto-oscillation. Balayages épais, effets « zap ».",
-        u8"Échelle à diodes façon 303 : acide, agressif, plus sale. Hats et percussions métalliques." };
+        u8"Échelle à diodes façon 303 : acide, agressif, plus sale. Hats et percussions métalliques.",
+        u8"Cascade OTA façon Juno / Oberheim : doux et rond, saturation subtile. Toms et percussions chaudes.",
+        u8"Filtre en peigne : résonances accordées sur la fréquence (snares « accordées », sons métalliques, flanger)." };
     return juce::String::fromUTF8 (texts[juce::jlimit (0, numFilterTypes - 1, type)]);
 }
 
@@ -278,63 +280,127 @@ int Kit::indexOfTrack (int id) const
     return -1;
 }
 
-int Kit::totalSteps() const
+juce::int64 Kit::totalTicks() const
 {
     if (patterns.empty())
-        return 16;
+        return 16 * 3;
+
+    const auto ticksOf = [this] (int p)
+    {
+        const auto& pt = patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, p)];
+        return (juce::int64) pt.length * pt.stepTicks();
+    };
 
     if (! playsChain())
-        return patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, editPattern)].length;
+        return ticksOf (editPattern);
 
-    int total = 0;
+    juce::int64 total = 0;
     for (auto p : chain)
-        total += patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, p)].length;
-    return juce::jmax (1, total);
+        total += ticksOf (p);
+    return juce::jmax ((juce::int64) 1, total);
 }
 
-int Kit::chainOffset() const
+int Kit::totalSteps() const
+{
+    return (int) ((totalTicks() + 2) / 3);
+}
+
+juce::int64 Kit::chainOffsetTicks() const
 {
     if (! playsChain())
         return 0;
-    int offset = 0;
+    juce::int64 offset = 0;
     for (int i = 0; i < juce::jmin (chainStart, (int) chain.size()); ++i)
-        offset += patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, chain[(size_t) i])].length;
+    {
+        const auto& pt = patterns[(size_t) juce::jlimit (0, (int) patterns.size() - 1, chain[(size_t) i])];
+        offset += (juce::int64) pt.length * pt.stepTicks();
+    }
     return offset;
 }
 
-Kit::Position Kit::locate (juce::int64 absoluteStep) const
+Kit::Position Kit::locateTick (juce::int64 tick) const
 {
     Position pos;
     if (patterns.empty())
         return pos;
 
     // Lecture depuis un pattern de l'ordre de lecture : le tour commence à chainStart.
-    absoluteStep += chainOffset();
-    const auto total = (juce::int64) totalSteps();
-    auto s = (int) (((absoluteStep % total) + total) % total);
+    tick += chainOffsetTicks();
+    const auto total = totalTicks();
+    auto s = ((tick % total) + total) % total;
+
+    const auto place = [&] (int chainIndex, int p, juce::int64 within)
+    {
+        const auto& pt = patterns[(size_t) p];
+        pos.chainIndex = chainIndex;
+        pos.pattern = p;
+        pos.stepTicks = pt.stepTicks();
+        pos.step = (int) (within / pos.stepTicks);
+        pos.tickInStep = (int) (within % pos.stepTicks);
+    };
 
     if (! playsChain())
     {
-        pos.pattern = juce::jlimit (0, (int) patterns.size() - 1, editPattern);
-        pos.step = s;
+        place (0, juce::jlimit (0, (int) patterns.size() - 1, editPattern), s);
         return pos;
     }
 
     for (int i = 0; i < (int) chain.size(); ++i)
     {
         const auto p = juce::jlimit (0, (int) patterns.size() - 1, chain[(size_t) i]);
-        const auto len = patterns[(size_t) p].length;
+        const auto len = (juce::int64) patterns[(size_t) p].length * patterns[(size_t) p].stepTicks();
         if (s < len)
         {
-            pos.chainIndex = i;
-            pos.pattern = p;
-            pos.step = s;
+            place (i, p, s);
             return pos;
         }
         s -= len;
     }
 
     return pos;
+}
+
+int Pattern::convertedLength (int length, bool toTriplet)
+{
+    return juce::jlimit (1, 64, toTriplet ? juce::roundToInt (length * 3.0 / 4.0) : juce::roundToInt (length * 4.0 / 3.0));
+}
+
+void Kit::setTriplet (int pattern, bool on)
+{
+    if (! juce::isPositiveAndBelow (pattern, (int) patterns.size()) || patterns[(size_t) pattern].triplet == on)
+        return;
+
+    auto& pt = patterns[(size_t) pattern];
+    const auto oldTicks = pt.stepTicks();
+    const auto oldLength = pt.length;
+    pt.triplet = on;
+    pt.length = Pattern::convertedLength (oldLength, on);
+    const auto newTicks = pt.stepTicks();
+
+    // Chaque coup va sur la case la plus proche du même instant (le plus fort gagne s'il y en a deux).
+    for (auto& t : tracks)
+    {
+        t.fitPatterns (patterns.size());
+        auto& v = t.steps[(size_t) pattern];
+        auto& r = t.rolls[(size_t) pattern];
+        auto& u = t.tunes[(size_t) pattern];
+        const auto ov = v; const auto orr = r; const auto ou = u;
+        std::fill (v.begin(), v.end(), 0.0f);
+        std::fill (r.begin(), r.end(), (juce::int8) 1);
+        std::fill (u.begin(), u.end(), (juce::int8) 0);
+        for (int i = 0; i < oldLength && i < maxSteps; ++i)
+        {
+            if (ov[(size_t) i] <= 0.0f)
+                continue;
+            const auto j = juce::jlimit (0, pt.length - 1, juce::roundToInt ((double) (i * oldTicks) / (double) newTicks));
+            if (ov[(size_t) i] > v[(size_t) j])
+            {
+                v[(size_t) j] = ov[(size_t) i];
+                r[(size_t) j] = orr[(size_t) i];
+                u[(size_t) j] = ou[(size_t) i];
+            }
+        }
+    }
 }
 
 float Kit::accentAt (const Track& t, int step) const
@@ -540,6 +606,8 @@ juce::ValueTree Kit::toTree() const
     {
         juce::ValueTree pt ("Pattern");
         pt.setProperty ("length", p.length, nullptr);
+        if (p.triplet)
+            pt.setProperty ("triplet", true, nullptr);
         pats.appendChild (pt, nullptr);
     }
     root.appendChild (pats, nullptr);
@@ -596,6 +664,19 @@ juce::ValueTree Kit::toTree() const
         tr.setProperty ("output", t.output, nullptr);
         tr.setProperty ("groove", t.groove, nullptr);
         tr.setProperty ("grooveName", t.grooveName, nullptr);
+
+        for (auto& l : t.layers)
+        {
+            juce::ValueTree ly ("Layer");
+            ly.setProperty ("sample", l.sample, nullptr);
+            ly.setProperty ("category", l.category, nullptr);
+            ly.setProperty ("level", l.level, nullptr);
+            ly.setProperty ("pan", l.pan, nullptr);
+            ly.setProperty ("pitch", l.pitch, nullptr);
+            ly.setProperty ("start", l.start, nullptr);
+            ly.setProperty ("mute", l.mute, nullptr);
+            tr.appendChild (ly, nullptr);
+        }
 
         if (! t.edit.isDefault() || t.edit.snap)
         {
@@ -689,7 +770,12 @@ Kit Kit::fromTree (const juce::ValueTree& root)
     }
 
     for (auto p : root.getChildWithName ("Patterns"))
-        k.patterns.push_back ({ juce::jlimit (1, maxSteps, (int) p.getProperty ("length", 16)) });
+    {
+        Pattern pt;
+        pt.length = juce::jlimit (1, maxSteps, (int) p.getProperty ("length", 16));
+        pt.triplet = (bool) p.getProperty ("triplet", false);
+        k.patterns.push_back (pt);
+    }
     if (k.patterns.empty())
         k.patterns.push_back ({});
 
@@ -710,7 +796,7 @@ Kit Kit::fromTree (const juce::ValueTree& root)
         k.nextId = juce::jmax (k.nextId, t.id + 1);
         t.name = tr.getProperty ("name").toString();
         t.sample = tr.getProperty ("sample").toString();
-        t.category = juce::jlimit (0, 11, (int) tr.getProperty ("category", 11));
+        t.category = juce::jlimit (0, Track::maxCategory, (int) tr.getProperty ("category", 11));
         t.mute = (bool) tr.getProperty ("mute", false);
         t.solo = (bool) tr.getProperty ("solo", false);
         t.level = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("level", t.level));
@@ -736,7 +822,7 @@ Kit Kit::fromTree (const juce::ValueTree& root)
         t.drive = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("drive", 0.0f));
         t.resonance = juce::jlimit (0.0f, 1.0f, (float) tr.getProperty ("resonance", 0.2f));
         t.keepLow = (bool) tr.getProperty ("keepLow", true);
-        t.voices = juce::jlimit (1, 8, (int) tr.getProperty ("voices", t.category == 8 ? 1 : 4));
+        t.voices = juce::jlimit (1, 8, (int) tr.getProperty ("voices", 1));
         if (tr.hasProperty ("accent"))
         {
             t.accent = stringToFloats (tr.getProperty ("accent").toString(), 1.0f);
@@ -789,6 +875,20 @@ Kit Kit::fromTree (const juce::ValueTree& root)
             e.gain = juce::jlimit (-24.0f, 12.0f, (float) ed.getProperty ("gain", 0.0f));
         }
 
+        for (auto ly : tr)
+            if (ly.hasType ("Layer") && (int) t.layers.size() < Track::maxLayers)
+            {
+                Track::Layer l;
+                l.sample = ly.getProperty ("sample").toString();
+                l.category = juce::jlimit (0, Track::maxCategory, (int) ly.getProperty ("category", 11));
+                l.level = juce::jlimit (0.0f, 1.0f, (float) ly.getProperty ("level", l.level));
+                l.pan = juce::jlimit (-1.0f, 1.0f, (float) ly.getProperty ("pan", 0.0f));
+                l.pitch = juce::jlimit (-24.0f, 24.0f, (float) ly.getProperty ("pitch", 0.0f));
+                l.start = juce::jlimit (0.0f, 0.9f, (float) ly.getProperty ("start", 0.0f));
+                l.mute = (bool) ly.getProperty ("mute", false);
+                t.layers.push_back (l);
+            }
+
         for (auto st : tr)
             if (st.hasType ("Steps"))
             {
@@ -837,18 +937,20 @@ bool Kit::fromXml (const juce::String& text, Kit& out)
 //==============================================================================
 juce::MidiMessageSequence Kit::toMidi (int track) const
 {
-    // 960 tics par noire : une case = 240 tics.
-    constexpr double ticksPerStep = 240.0;
+    // 960 tics MIDI par noire : un tic du kit (1/12 de temps) = 80 tics MIDI.
+    constexpr double midiPerTick = 960.0 / ticksPerBeat;
     juce::MidiMessageSequence seq;
 
     // L'export reprend toujours l'ordre de lecture complet (ou le pattern affiché s'il est vide).
     auto full = *this;
     full.soloPattern = false;
     full.chainStart = 0;
-    const auto total = full.totalSteps();
-    for (int s = 0; s < total; ++s)
+    const auto total = full.totalTicks();
+    for (juce::int64 tick = 0; tick < total; )
     {
-        const auto pos = full.locate (s);
+        const auto pos = full.locateTick (tick);
+        const auto stepTicks = (double) pos.stepTicks;
+        const auto triplet = pos.stepTicks != 3;
         for (int i = 0; i < (int) tracks.size(); ++i)
         {
             if (track >= 0 && i != track)
@@ -859,20 +961,24 @@ juce::MidiMessageSequence Kit::toMidi (int track) const
             if (v <= 0.0f)
                 continue;
 
-            const auto timing = timingOf (t, s, tempo);
+            // Groove : sur les doubles-croches seulement ; en ternaire, seul le décalage fin compte.
+            auto timing = triplet ? Timing {} : timingOf (t, tick / 3, tempo);
+            if (triplet)
+                timing.offset = (double) t.nudge * 0.025 * tempo / 60.0 * ticksPerBeat / stepTicks;
             const auto vel = juce::jlimit (1, 127, juce::roundToInt (127.0f * v * accentAt (t, pos.step) * timing.velocity));
-            const auto start = juce::jmax (0.0, ((double) s + timing.offset) * ticksPerStep);
+            const auto start = juce::jmax (0.0, ((double) tick + timing.offset * stepTicks) * midiPerTick);
             const auto rolls = t.rollAt (pos.pattern, pos.step);
             // Clip d'une seule piste : joué par un Simpler, dont la note de base est Do 3 (60) ;
             // la hauteur du pas devient la note. Kit entier : la note de chaque piste (Drum Rack).
             const auto note = track >= 0 ? juce::jlimit (0, 127, 60 + t.tuneAt (pos.pattern, pos.step)) : t.note;
-            const auto len = ticksPerStep / rolls;
+            const auto len = stepTicks * midiPerTick / rolls;
             for (int r = 0; r < rolls; ++r)
             {
                 seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) vel), start + r * len);
                 seq.addEvent (juce::MidiMessage::noteOff (1, note), start + r * len + len * 0.5);
             }
         }
+        tick += pos.stepTicks - pos.tickInStep;
     }
 
     seq.updateMatchedPairs();
@@ -893,7 +999,8 @@ juce::MemoryBlock Kit::toMidiFile (int track) const
     // Fin du clip calée sur la longueur exacte, pour qu'Ableton boucle juste.
     auto full = *this;
     full.soloPattern = false;
-    meta.addEvent (juce::MidiMessage::endOfTrack(), (double) full.totalSteps() * 240.0);
+    full.chainStart = 0;
+    meta.addEvent (juce::MidiMessage::endOfTrack(), (double) full.totalTicks() * (960.0 / ticksPerBeat));
 
     if (juce::isPositiveAndBelow (track, (int) tracks.size()))
         meta.addEvent (juce::MidiMessage::textMetaEvent (3, tracks[(size_t) track].name), 0.0);

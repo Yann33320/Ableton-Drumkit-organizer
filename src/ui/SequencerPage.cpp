@@ -11,7 +11,12 @@ namespace
 
     juce::Colour trackColour (const dko::Track& t)   { return theme::categoryColour (t.category); }
 
-    int stepsPerBeat (const dko::Kit& k)              { return k.beatUnit == 8 ? 2 : 4; }
+    int stepsPerBeat (const dko::Kit& k)
+    {
+        if (juce::isPositiveAndBelow (k.editPattern, (int) k.patterns.size()) && k.patterns[(size_t) k.editPattern].triplet)
+            return 3;                                     // 3.3.1 : grille ternaire, 3 cases par temps
+        return k.beatUnit == 8 ? 2 : 4;
+    }
 
     // Bouton rond du séquenceur, sans zone de texte, valeur affichée en info-bulle.
     void setupKnob (juce::Slider& s, double min, double max, double def, bool bipolar, const juce::String& tip)
@@ -45,7 +50,7 @@ namespace
 
 //==============================================================================
 // Une ligne : réglages de la piste + cases.
-class SequencerPage::Row final : public juce::Component, public juce::SettableTooltipClient
+class SequencerPage::Row final : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     Row (SequencerPage& o, int index) : owner (o), track (index)
@@ -152,20 +157,20 @@ public:
         const auto groupGap = 6.0f;
         const auto w = ((float) c.getLength() - groupGap * (float) (groups - 1)) / (float) perPage;
         const auto x = (float) c.getStart() + (float) visibleIndex * w + (float) (visibleIndex / perBeat) * groupGap;
-        return juce::Rectangle<float> (x, (float) getHeight() / 2.0f - 21.0f, w, 24.0f).reduced (2.0f, 0.0f);
+        return juce::Rectangle<float> (x, (float) getHeight() / 2.0f - 24.0f, w, 22.0f).reduced (2.0f, 0.0f);
     }
 
     // Sous chaque case : une ligne de points pour le roulement, une pour la hauteur du pas.
     juce::Rectangle<float> rollBox (int visibleIndex, int perPage, int perBeat) const
     {
         const auto b = stepBox (visibleIndex, perPage, perBeat);
-        return { b.getX(), b.getBottom() + 2.0f, b.getWidth(), 9.0f };
+        return { b.getX(), b.getBottom() + 1.0f, b.getWidth(), 12.0f };   // 3.3.1 : points plus gros
     }
 
     juce::Rectangle<float> tuneBox (int visibleIndex, int perPage, int perBeat) const
     {
         const auto b = stepBox (visibleIndex, perPage, perBeat);
-        return { b.getX(), b.getBottom() + 11.0f, b.getWidth(), 10.0f };
+        return { b.getX(), b.getBottom() + 13.0f, b.getWidth(), 13.0f };
     }
 
     // 0 : case, 1 : point de roulement, 2 : point de hauteur.
@@ -179,7 +184,7 @@ public:
             const auto step = owner.firstVisibleStep() + i;
             if (stepBox (i, perPage, perBeat).expanded (2.0f, 1.0f).contains (p.toFloat()))  return { step, 0 };
             if (rollBox (i, perPage, perBeat).expanded (2.0f, 0.0f).contains (p.toFloat()))  return { step, 1 };
-            if (tuneBox (i, perPage, perBeat).expanded (2.0f, 2.0f).contains (p.toFloat()))  return { step, 2 };
+            if (tuneBox (i, perPage, perBeat).expanded (2.0f, 3.0f).contains (p.toFloat()))  return { step, 2 };
         }
         return { -1, 0 };
     }
@@ -356,7 +361,7 @@ public:
             {
                 const auto roll = t.rollAt (k.editPattern, step);
                 const auto rb = rollBox (i, perPage, perBeat);
-                const auto dot = 3.2f, gap = 2.0f;
+                const auto dot = 4.6f, gap = 2.0f;
                 const auto total = (float) roll * dot + (float) (roll - 1) * gap;
                 for (int r = 0; r < roll; ++r)
                 {
@@ -369,13 +374,28 @@ public:
                 if (tune == 0)
                 {
                     g.setColour (theme::text.withAlpha (0.18f));
-                    g.fillEllipse (juce::Rectangle<float> (3.2f, 3.2f).withCentre (tb.getCentre()));
+                    g.fillEllipse (juce::Rectangle<float> (4.6f, 4.6f).withCentre (tb.getCentre()));
                 }
                 else
                 {
                     g.setColour (c.withAlpha (v > 0.0f ? 1.0f : 0.5f));
-                    g.setFont (theme::mono (8.5f));
+                    g.setFont (theme::mono (10.0f));
                     g.drawText ((tune > 0 ? "+" : "") + juce::String (tune), tb, juce::Justification::centred);
+                }
+
+                // Survol d'un point : petits chevrons ‹ › qui viennent l'encadrer (on voit lequel on va régler).
+                if (step == hoverStep && hoverPart != 0)
+                {
+                    const auto box = hoverPart == 1 ? rb : tb;
+                    const auto k01 = (float) juce::jlimit (0.0, 1.0, (juce::Time::getMillisecondCounterHiRes() - hoverAt) / 140.0);
+                    const auto ease = 1.0f - (1.0f - k01) * (1.0f - k01);
+                    const auto spread = juce::jmin (box.getWidth() * 0.5f - 1.0f, 9.0f + 4.0f * (1.0f - ease));
+                    g.setColour (theme::text.withAlpha (0.25f * ease));
+                    g.fillRoundedRectangle (box.withSizeKeepingCentre (juce::jmin (box.getWidth(), spread * 2.0f + 4.0f), box.getHeight()), 4.0f);
+                    g.setColour (theme::text.withAlpha (0.9f * ease));
+                    g.setFont (theme::bold (11.0f));
+                    g.drawText (juce::String::fromUTF8 ("‹"), juce::Rectangle<float> (box.getCentreX() - spread - 4.0f, box.getY(), 8.0f, box.getHeight()), juce::Justification::centred);
+                    g.drawText (juce::String::fromUTF8 ("›"), juce::Rectangle<float> (box.getCentreX() + spread - 4.0f, box.getY(), 8.0f, box.getHeight()), juce::Justification::centred);
                 }
             }
 
@@ -623,6 +643,18 @@ public:
                        : "";
         setTooltip (juce::String::fromUTF8 (tip));
 
+        {
+            const auto [hs, hp] = hitStep (p);
+            if (hs != hoverStep || hp != hoverPart)
+            {
+                hoverStep = hs;
+                hoverPart = hs >= 0 ? hp : 0;
+                hoverAt = juce::Time::getMillisecondCounterHiRes();
+                if (hoverPart != 0) startTimerHz (60); else stopTimer();
+                repaint();
+            }
+        }
+
         auto h = Mode::none;
         const auto& k = owner.kit.get();
         if (envBox().expanded (6, 8).contains (e.getPosition()) && juce::isPositiveAndBelow (track, (int) k.tracks.size()))
@@ -644,6 +676,7 @@ public:
     void mouseExit (const juce::MouseEvent&) override
     {
         if (hoverHandle != Mode::none) { hoverHandle = Mode::none; repaint(); }
+        if (hoverStep >= 0) { hoverStep = -1; hoverPart = 0; stopTimer(); repaint(); }
     }
 
     void showVoicesMenu()
@@ -750,9 +783,14 @@ public:
     {
         owner.kit.editQuiet ([i = track, step, v] (dko::Kit& k)
         {
-            auto& steps = k.tracks[(size_t) i].steps;
+            auto& t = k.tracks[(size_t) i];
+            auto& steps = t.steps;
             if (juce::isPositiveAndBelow (k.editPattern, (int) steps.size()) && juce::isPositiveAndBelow (step, dko::Kit::maxSteps))
+            {
                 steps[(size_t) k.editPattern][(size_t) step] = v;
+                if (v <= 0.0f)
+                    t.setTune (k.editPattern, step, 0);   // 3.3.1 : une note supprimée remet sa hauteur à zéro
+            }
         });
     }
 
@@ -781,6 +819,14 @@ public:
 
     enum class Mode { none, stepOn, paintOn, paintOff, velocity, attack, decay, curve, roll, tune };
     Mode mode = Mode::none, hoverHandle = Mode::none;
+    int hoverStep = -1, hoverPart = 0;           // point survolé (1 : roulement, 2 : hauteur)
+    double hoverAt = 0.0;
+    void timerCallback() override
+    {
+        repaint();
+        if (juce::Time::getMillisecondCounterHiRes() - hoverAt > 200.0)
+            stopTimer();
+    }
     int downStep = -1, lastStep = -1, startInt = 0;
     float downValue = 0.0f, startValue = 0.0f, startCurve = 0.0f;
 };
@@ -1533,9 +1579,24 @@ SequencerPage::SequencerPage (PluginProcessor& p, TrackColumn& c)
     for (int s = 0; s < 2; ++s)
         addAndMakeVisible (effects.add (new EffectSlot (*this, s)));
 
-    for (int len : { 4, 8, 12, 16, 24, 32, 48, 64 })
+    for (int len : { 3, 4, 6, 8, 12, 16, 18, 24, 32, 36, 48, 64 })
         lengthBox.addItem (juce::String (len) + " pas", len);
-    lengthBox.setTooltip (juce::String::fromUTF8 ("Longueur du pattern affiché (en doubles-croches)"));
+    lengthBox.setTooltip (juce::String::fromUTF8 ("Longueur du pattern affiché (en cases)"));
+
+    // 3.3.1 : grille ternaire (3 cases par temps) ; la longueur s'adapte et les coups gardent leur place.
+    tripletButton.setClickingTogglesState (false);
+    theme::makeChip (tripletButton);
+    tripletButton.setTooltip (juce::String::fromUTF8 ("Grille ternaire : 3 cases par temps (triolets) au lieu de 4. La longueur s'adapte (16 → 12) et chaque coup va sur la case la plus proche"));
+    tripletButton.onClick = [this]
+    {
+        const auto& k = kit.get();
+        const auto on = ! k.patterns[(size_t) k.editPattern].triplet;
+        kit.edit ([on] (dko::Kit& kk) { kk.setTriplet (kk.editPattern, on); });
+        page = 0;
+        updateLengthBoxes();
+        for (auto* r : rows) r->repaint();
+    };
+    addAndMakeVisible (tripletButton);
     lengthBox.onChange = [this]
     {
         const auto len = lengthBox.getSelectedId();
@@ -1606,10 +1667,11 @@ int SequencerPage::stepsPerPage() const
 {
     const auto& k = kit.get();
     const auto length = k.patterns[(size_t) k.editPattern].length;
+    const auto base = k.patterns[(size_t) k.editPattern].triplet ? 12 : 16;   // une mesure en 4/4
     const auto width = columns().grid.getLength();
-    if (length <= 16 || length * minStepWidth <= width)
-        return juce::jmax (length, 1) <= 16 ? 16 : length;
-    return 16;
+    if (length <= base || length * minStepWidth <= width)
+        return juce::jmax (length, 1) <= base ? base : length;
+    return base;
 }
 
 void SequencerPage::selectPattern (int p)
@@ -1688,6 +1750,9 @@ void SequencerPage::updateLengthBoxes()
 {
     const auto& k = kit.get();
     lengthBox.setSelectedId (k.patterns[(size_t) k.editPattern].length, juce::dontSendNotification);
+    if (lengthBox.getSelectedId() != k.patterns[(size_t) k.editPattern].length)
+        lengthBox.setText (juce::String (k.patterns[(size_t) k.editPattern].length) + " pas", juce::dontSendNotification);
+    tripletButton.setToggleState (k.patterns[(size_t) k.editPattern].triplet, juce::dontSendNotification);
     signatureBox.setSelectedId (k.beatsPerBar * 100 + k.beatUnit, juce::dontSendNotification);
 
     // Pages de 16 cases quand le pattern est trop long pour la largeur.
@@ -1741,7 +1806,7 @@ void SequencerPage::timerCallback()
     if (engine.isRunning())
     {
         const auto& k = kit.get();
-        const auto pos = k.locate (engine.getCurrentStep());
+        const auto pos = k.locateTick (engine.getCurrentTick());
         chain = k.playsChain() ? pos.chainIndex : -1;
         if (pos.pattern == k.editPattern)
             step = pos.step;
@@ -1782,6 +1847,8 @@ void SequencerPage::resized()
     signatureBox.setBounds (h.removeFromRight (78));
     h.removeFromRight (8);
     lengthBox.setBounds (h.removeFromRight (98));
+    h.removeFromRight (8);
+    tripletButton.setBounds (h.removeFromRight (84).reduced (0, 2));
     h.removeFromRight (8);
     groovesButton.setBounds (h.removeFromRight (86));
     for (int i = pageButtons.size(); --i >= 0;)

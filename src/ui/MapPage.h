@@ -23,6 +23,7 @@ public:
     bool keyPressed (const juce::KeyPress&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void leaveSearch();                                 // la barre de recherche rend le clavier
+    bool deselect();                                    // Échap : plus de son choisi (faux s'il n'y en avait pas)
 
     // Depuis une autre page : sélectionne le son et centre la carte dessus.
     void focusSound (int sound);
@@ -30,6 +31,8 @@ public:
     // 2.8 : pistes du séquenceur (points nommés sur la carte, flèches de la colonne).
     void setKitModel (KitModel*);
     void assignToTrack (int track);                     // met le son choisi sur la piste
+    void layerOnTrack (int track);                      // 3.3.1 : empile le son choisi sur la piste (Maj + flèche)
+    std::pair<juce::String, int> currentSound() const;  // chemin et catégorie du son écouté / choisi (vide sinon)
     std::function<void (int track)> onAssigned;         // un son vient d'être mis sur la piste
     void setHotSwapTrack (int track)                    { hotSwapTrack = track; }   // -1 : éteint
     std::function<void (juce::Colour)> onSelectionColour;   // transparent = aucun son choisi
@@ -67,6 +70,7 @@ private:
         juce::Point<float> toMap (juce::Point<float>) const;
         float dotRadius() const;
         int soundAt (juce::Point<float> screen) const;
+        int nearestSound (juce::Point<float> screen) const;      // le plus proche à l'écran, à n'importe quelle distance
         float lodFade (int sound) const;                         // 0 = pas dessiné à ce zoom, 1 = dessiné
         static constexpr int pointBudget = 4000;                 // points dessinés au plus, carte entière
         static constexpr float baseScale = 0.74f;                // carte entière : le disque tient avec de la marge
@@ -74,6 +78,7 @@ private:
         // Globe 3D (option) : le disque est posé sur une sphère (projection à aires égales, les
         // voisins restent voisins) qu'on fait tourner en glissant. L'arrière est pâle et non cliquable.
         void setGlobe (bool);
+        bool isIntroRunning() const;                             // arrivée sur le globe (zoom et rotation doux)
         bool isGlobe() const                                     { return globe; }
         float depthOf (juce::Point<float> mapPoint) const;       // globe : > 0 devant, < 0 derrière ; disque : 1
         bool isFront (int sound) const;
@@ -93,6 +98,7 @@ private:
         juce::Point<float> dragStartCentre;
         int downSound = -1;
         bool dragging = false, draggedOut = false, navigating = false;   // navigating : clic droit (navigation seulement)
+        double introStart = -1.0;                                // début de l'arrivée sur le globe
 
         struct Vec3 { float x, y, z; };
         bool globe = false;
@@ -141,7 +147,7 @@ private:
         void mouseExit (const juce::MouseEvent&) override;
         void mouseDown (const juce::MouseEvent&) override;
 
-        widgets::IconButton history { 12, false }, heart { 10 }, folder { 1 };
+        widgets::IconButton history { 12, false }, pin { 28 }, heart { 10 }, folder { 1 };
 
     private:
         juce::Rectangle<float> dotsArea() const;
@@ -172,6 +178,10 @@ private:
     void updateFilters();
     void select (int sound, bool playIt, bool remember = true);
     void updateSelectionButtons();
+    int current() const                         { return previewed >= 0 ? previewed : selected; }   // son écouté (ou choisi)
+    struct ListRow { int sound; float percent; };   // percent < 0 : présélection
+    std::vector<ListRow> listRows() const;          // volet de droite : similaires ou présélection
+    void preview (int sound);                       // écoute un son de la liste : le cercle de la carte le suit
     void playSound (int sound);
     bool isPlaying (int sound) const;
     void dragOut (int sound, juce::Component* source);
@@ -220,7 +230,8 @@ private:
     bool favouritesOnly = false;
     juce::TextButton sortButton { juce::String::fromUTF8 ("Voir dans le Tri") };
 
-    juce::Rectangle<int> filterBar, side, info, similarHeader;
+    bool showShortlist = false;                    // volet de droite : présélection au lieu des similaires
+    juce::Rectangle<int> filterBar, side, info, similarHeader, similarTab, shortlistTab;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MapPage)
 };

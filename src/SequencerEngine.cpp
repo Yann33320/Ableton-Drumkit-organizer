@@ -68,9 +68,18 @@ float SequencerEngine::getActivity (int trackIndex) const
     return juce::isPositiveAndBelow (trackIndex, (int) activity.size()) ? activity[(size_t) trackIndex].load() : 0.0f;
 }
 
+const SampleData* SequencerEngine::soundOf (const EngineSnapshot& s, int index, int layer) noexcept
+{
+    if (layer == 0)
+        return juce::isPositiveAndBelow (index, (int) s.samples.size()) ? s.samples[(size_t) index].get() : nullptr;
+    if (! juce::isPositiveAndBelow (index, (int) s.layerSamples.size()))
+        return nullptr;
+    const auto& l = s.layerSamples[(size_t) index];
+    return juce::isPositiveAndBelow (layer - 1, (int) l.size()) ? l[(size_t) (layer - 1)].get() : nullptr;
+}
+
 void SequencerEngine::start (TrackState& st, const EngineSnapshot& s, int index, float velocity, int tune) noexcept
 {
-    const auto* data = juce::isPositiveAndBelow (index, (int) s.samples.size()) ? s.samples[(size_t) index].get() : nullptr;
     const auto& t = s.kit.tracks[(size_t) index];
 
     // Groupe de coupure : les autres pistes du groupe s'éteignent vite (sans clic).
@@ -83,18 +92,29 @@ void SequencerEngine::start (TrackState& st, const EngineSnapshot& s, int index,
 
     activity[(size_t) index] = 1.0f;
 
+    // Son principal, puis chaque couche (sauf muette), qui partent ensemble.
+    startSound (st, t, soundOf (s, index, 0), 0, velocity, tune);
+    for (int l = 0; l < (int) t.layers.size() && l < dko::Track::maxLayers; ++l)
+        if (! t.layers[(size_t) l].mute)
+            startSound (st, t, soundOf (s, index, l + 1), l + 1, velocity, tune);
+}
+
+void SequencerEngine::startSound (TrackState& st, const dko::Track& t, const SampleData* data, int layer, float velocity, int tune) noexcept
+{
     if (data == nullptr || data->forward.getNumSamples() == 0)
         return;
 
     // Voix : en Mono, le coup précédent s'éteint en micro-fondu pendant que le nouveau démarre ;
     // en Poly, les coups se superposent et la plus ancienne voix s'éteint en fondu au-delà du nombre choisi.
-    const auto maxPlaying = juce::jlimit (1, maxVoices, t.voices);
+    // Chaque son empilé a ses propres voix.
+    const auto sounds = 1 + (int) t.layers.size();
+    const auto maxPlaying = juce::jlimit (1, juce::jmax (1, voiceSlots / sounds - 2), juce::jlimit (1, maxVoices, t.voices));
     for (;;)
     {
         int playing = 0;
         Voice* oldest = nullptr;
         for (auto& v : st.voices)
-            if (v.active && ! v.fading)
+            if (v.active && ! v.fading && v.layer == layer)
             {
                 ++playing;
                 if (oldest == nullptr || v.order < oldest->order)
@@ -119,17 +139,24 @@ void SequencerEngine::start (TrackState& st, const EngineSnapshot& s, int index,
 
     v.data = data;
     v.reversed = t.reverse;
+    v.layer = layer;
 
     // Marqueurs de la fenêtre « Édition du son » (fractions), placés dans le tampon lu.
+    // Une couche : du point de départ choisi jusqu'à la fin, sans boucle.
     const auto L = (double) juce::jmax (1, data->forward.getNumSamples() - 1);
     const auto& e = t.edit;
-    const auto lo = juce::jlimit (0.0, 1.0, (double) e.start), hi = juce::jlimit (lo, 1.0, (double) e.end);
+    const dko::Track::Layer* ly = layer > 0 ? &t.layers[(size_t) (layer - 1)] : nullptr;
+    const auto lo = ly != nullptr ? juce::jlimit (0.0, 0.95, (double) ly->start) : juce::jlimit (0.0, 1.0, (double) e.start);
+    const auto hi = ly != nullptr ? 1.0 : juce::jlimit (lo, 1.0, (double) e.end);
     const auto ls = juce::jlimit (lo, hi, (double) e.loopStart), le = juce::jlimit (ls, hi, (double) e.loopEnd);
     if (! t.reverse) { v.from = lo * L; v.to = hi * L; v.loopFrom = ls * L; v.loopTo = le * L; }
     else             { v.from = (1.0 - hi) * L; v.to = (1.0 - lo) * L; v.loopFrom = (1.0 - le) * L; v.loopTo = (1.0 - ls) * L; }
-    v.loop = e.loop && (v.loopTo - v.loopFrom) > 2.0 * loopCrossfade;
+    v.loop = ly == nullptr && e.loop && (v.loopTo - v.loopFrom) > 2.0 * loopCrossfade;
     v.released = false;
-    v.ratio = std::pow (2.0, ((double) t.pitch + (double) tune + (double) t.detune * 0.01) / 12.0) * data->rate / rate;
+    const auto layerPitch = ly != nullptr ? (double) ly->pitch : 0.0;
+    v.ratio = std::pow (2.0, ((double) t.pitch + layerPitch + (double) tune + (double) t.detune * 0.01) / 12.0) * data->rate / rate;
+    v.layerGain = ly != nullptr ? dko::Track::gainOf (ly->level) / dko::Track::gainOf (60.0f / 66.0f) : 1.0f;
+    v.layerPan = ly != nullptr ? ly->pan : 0.0f;
     v.envRatio = 1.0;
     v.releasedAge = -1;
     v.panOffset = t.randomPan > 0.0f ? (random.nextFloat() * 2.0f - 1.0f) * t.randomPan : 0.0f;
@@ -179,20 +206,21 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
     if (restartInternal.exchange (false))
     {
         internalPpq = 0.0;
-        stepOrigin = 0;
+        tickOrigin = 0;
     }
 
     const auto ppqPerSample = bpm / 60.0 / rate;
     auto ppq = followHost ? host.ppq : internalPpq;
+    constexpr double tpb = dko::Kit::ticksPerBeat;
 
     // Début du tour : la lecture part toujours du pattern choisi (ou du départ choisi dans l'ordre
     // de lecture), calé sur le début de la mesure où Ableton démarre.
-    const auto barSteps = (juce::int64) juce::jmax (1, kit.beatsPerBar * (kit.beatUnit == 8 ? 2 : 4));
-    const auto barStart = [&] { return (juce::int64) std::floor (std::floor (ppq * 4.0 + 1.0e-6) / (double) barSteps) * barSteps; };
+    const auto barTicks = (juce::int64) juce::jmax (1, kit.beatsPerBar * (kit.beatUnit == 8 ? 6 : 12));
+    const auto barStart = [&] { return (juce::int64) std::floor (std::floor (ppq * tpb + 1.0e-6) / (double) barTicks) * barTicks; };
     if (followHost && hostStarted)
-        stepOrigin = barStart();
+        tickOrigin = barStart();
     if (reanchorRequested.exchange (false) && isRunning)
-        stepOrigin = barStart();
+        tickOrigin = barStart();
 
     // Déclenchements depuis l'interface : en début de bloc.
     std::array<std::pair<int, float>, 64> uiTriggers {};
@@ -219,32 +247,49 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
                     events[(size_t) count++] = { juce::jlimit (0, n - 1, offset), vel, tune, release };
             };
 
-            // Transport arrêté : les sons en boucle sortent de leur boucle.
+            // Transport arrêté (Stop / pause) : tout le son de la piste s'éteint en micro-fondu,
+            // les sons ne jouent pas jusqu'au bout (3.3.1).
             if (wasRunning && ! isRunning && done == 0)
-                for (auto& v : states[(size_t) i].voices)
-                    v.released = true;
+            {
+                auto& st = states[(size_t) i];
+                for (auto& v : st.voices)
+                    if (v.active)
+                    {
+                        v.released = true;
+                        v.fading = true;
+                    }
+            }
 
             if (isRunning)
             {
-                const auto first = (juce::int64) std::floor (p0 * 4.0) - 2;
-                const auto last = (juce::int64) std::floor (p1 * 4.0) + 1;
-                for (auto k = first; k <= last; ++k)
+                // Cases dont le coup tombe dans ce morceau (avec une marge pour le groove et le décalage).
+                const auto t0 = p0 * tpb, t1 = p1 * tpb;
+                auto tick = (juce::int64) std::floor (t0) - 8;
+                auto pos = kit.locateTick (tick - tickOrigin);
+                tick -= pos.tickInStep;                             // début de la case
+                for (int guard = 0; (double) tick <= t1 + 8.0 && guard < 64; ++guard)
                 {
-                    const auto pos = kit.locate (k - stepOrigin);
+                    const auto stepTicks = pos.stepTicks;
                     const auto v = t.stepAt (pos.pattern, pos.step);
-                    if (v <= 0.0f)
-                        continue;
-
-                    const auto timing = kit.timingOf (t, k, bpm);
-                    const auto rolls = t.rollAt (pos.pattern, pos.step);
-                    const auto tune = t.tuneAt (pos.pattern, pos.step);
-                    for (int r = 0; r < rolls; ++r)
+                    if (v > 0.0f)
                     {
-                        // Roulement : la case est rejouée 2 à 4 fois, à intervalles égaux.
-                        const auto when = ((double) k + timing.offset + (double) r / rolls) * 0.25;
-                        if (when >= p0 && when < p1)
-                            add ((int) ((when - p0) / ppqPerSample), v * kit.accentAt (t, pos.step) * timing.velocity, tune, false);
+                        // Groove : sur les doubles-croches ; en ternaire, seul le décalage fin compte.
+                        const auto triplet = stepTicks != 3;
+                        auto timing = triplet ? dko::Kit::Timing {} : kit.timingOf (t, (tick - tickOrigin) / 3, bpm);
+                        if (triplet)
+                            timing.offset = (double) t.nudge * 0.025 * bpm / 60.0 * tpb / (double) stepTicks;
+                        const auto rolls = t.rollAt (pos.pattern, pos.step);
+                        const auto tune = t.tuneAt (pos.pattern, pos.step);
+                        for (int r = 0; r < rolls; ++r)
+                        {
+                            // Roulement : la case est rejouée 2 à 4 fois, à intervalles égaux.
+                            const auto when = ((double) tick + (timing.offset + (double) r / rolls) * (double) stepTicks) / tpb;
+                            if (when >= p0 && when < p1)
+                                add ((int) ((when - p0) / ppqPerSample), v * kit.accentAt (t, pos.step) * timing.velocity, tune, false);
+                        }
                     }
+                    tick += stepTicks;
+                    pos = kit.locateTick (tick - tickOrigin);
                 }
             }
 
@@ -272,7 +317,7 @@ void SequencerEngine::render (const Outputs& out, int numSamples, const Host& ho
         }
 
         if (isRunning)
-            currentStep = (juce::int64) std::floor (p1 * 4.0) - stepOrigin;
+            currentTick = (juce::int64) std::floor (p1 * tpb) - tickOrigin;
         wasRunning = isRunning;
 
         ppq = p1;
@@ -292,14 +337,13 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, TrackStat
                                    const Outputs& out, int at, int n) noexcept
 {
     const auto& t = s.kit.tracks[(size_t) index];
-    const auto* expected = juce::isPositiveAndBelow (index, (int) s.samples.size()) ? s.samples[(size_t) index].get() : nullptr;
 
-    // Le son de la piste a changé (ou la piste a bougé) : les anciennes voix s'éteignent en fondu.
+    // Le son de la piste (ou d'une couche) a changé, ou la piste a bougé : les anciennes voix s'éteignent en fondu.
     bool anyActive = false;
     for (auto& v : st.voices)
         if (v.active)
         {
-            if (v.data != expected)
+            if (v.data != soundOf (s, index, v.layer) || (v.layer > 0 && (v.layer > (int) t.layers.size() || t.layers[(size_t) (v.layer - 1)].mute)))
                 v.fading = true;
             anyActive = true;
         }
@@ -359,8 +403,14 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, TrackStat
 
             // Gains gauche / droite de cette voix : niveau de vélocité et panoramique (pan aléatoire compris),
             // lissés sur le bloc pour qu'un réglage tourné pendant la lecture ne craque pas.
-            const auto velGain = 1.0f - t.velSens * (1.0f - v.velocity);
-            const auto angle = (juce::jlimit (-1.0f, 1.0f, t.pan + v.panOffset) + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            const auto velGain = (1.0f - t.velSens * (1.0f - v.velocity)) * v.layerGain;
+            const auto angle = (juce::jlimit (-1.0f, 1.0f, t.pan + v.panOffset + v.layerPan) + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            // Les réglages d'« Édition du son » ne valent que pour le son principal.
+            const auto isMain = v.layer == 0;
+            const auto vStereo = isMain ? ed.stereo : 0;
+            const auto vFadeIn = isMain ? userFadeIn : 0.0;
+            const auto vFadeOut = isMain ? ed.fadeOut : 0.0f;
+            const auto vEditGain = isMain ? editGain : 1.0f;
             const auto targetL = velGain * std::cos (angle) * juce::MathConstants<float>::sqrt2;
             const auto targetR = velGain * std::sin (angle) * juce::MathConstants<float>::sqrt2;
             if (v.fresh) { v.gl = targetL; v.gr = targetR; v.fresh = false; }
@@ -404,14 +454,14 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, TrackStat
                     r = r * (1.0f - w) + r2 * w;
                 }
 
-                if (ed.stereo == 1)      std::swap (l, r);
-                else if (ed.stereo == 2) l = r = 0.5f * (l + r);
+                if (vStereo == 1)      std::swap (l, r);
+                else if (vStereo == 2) l = r = 0.5f * (l + r);
 
                 // Enveloppe : micro-fondu d'entrée, attaque, puis chute plus ou moins sèche.
                 double env = 1.0;
                 if (attackSamples > 1.0 && (double) v.age < attackSamples)
                     env = (double) v.age / attackSamples;
-                const auto fadeInSamples = juce::jmax (userFadeIn, v.declick);
+                const auto fadeInSamples = juce::jmax (vFadeIn, v.declick);
                 if ((double) v.age < fadeInSamples)
                     env *= (double) v.age / fadeInSamples;
                 if (! looping)
@@ -422,9 +472,9 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, TrackStat
                     const auto remainOut = (v.to - v.pos) / step;
                     if (remainOut < endFadeOut)
                         env *= juce::jmax (0.0, remainOut / endFadeOut);
-                    if (ed.fadeOut > 0.0f)
+                    if (vFadeOut > 0.0f)
                     {
-                        const auto remain = (v.to - v.pos) / (v.data->rate * (double) ed.fadeOut * 0.001);
+                        const auto remain = (v.to - v.pos) / (v.data->rate * (double) vFadeOut * 0.001);
                         if (remain < 1.0)
                             env *= juce::jmax (0.0, remain);
                     }
@@ -450,7 +500,7 @@ void SequencerEngine::renderTrack (int index, const EngineSnapshot& s, TrackStat
                     }
                 }
 
-                const auto g = (float) env * v.fade * editGain;
+                const auto g = (float) env * v.fade * vEditGain;
                 L[i] += l * g * v.gl;
                 R[i] += r * g * v.gr;
 

@@ -101,6 +101,16 @@ void KitModel::publish()
         if (s == nullptr && t.sample.isNotEmpty())
             requestSample (t.sample);
         snap->samples.push_back (std::move (s));
+
+        std::vector<std::shared_ptr<const SampleData>> layers;
+        for (auto& l : t.layers)
+        {
+            auto ls = sampleOf (l.sample);
+            if (ls == nullptr && l.sample.isNotEmpty())
+                requestSample (l.sample);
+            layers.push_back (std::move (ls));
+        }
+        snap->layerSamples.push_back (std::move (layers));
     }
 
     engine.setSnapshot (std::move (snap));

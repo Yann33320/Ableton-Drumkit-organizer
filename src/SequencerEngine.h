@@ -18,6 +18,8 @@ struct EngineSnapshot
 {
     dko::Kit kit;
     std::vector<std::shared_ptr<const SampleData>> samples;
+    // 3.3.1 : sons empilés de chaque piste (même ordre que Track::layers ; nul = pas prêt).
+    std::vector<std::vector<std::shared_ptr<const SampleData>>> layerSamples;
     bool anySolo = false;
 };
 
@@ -25,6 +27,7 @@ struct EngineSnapshot
 // bloc (tempo et lecture d'Ableton, ou lecture interne), joue jusqu'à 8 voix par piste
 // (hauteur, enveloppe, tonalité, filtre avec drive, panoramique, groupes de coupure), et
 // répartit le son entre la sortie principale, les sorties séparées et les deux envois d'effets.
+// 3.3.1 : sons empilés (couches), patterns ternaires, et Stop coupe le son tout de suite.
 // 3.2.1 : aucune coupure nette (pas de clic) : un coup coupé, un son changé, un groupe de
 // coupure, Muet / Solo, un changement de niveau ou de filtre passent tous par un micro-fondu,
 // et chaque son a un micro-fondu d'entrée et de sortie automatique.
@@ -62,7 +65,7 @@ public:
 
     // Pour l'affichage : lecture en cours ? case absolue jouée, tempo réel.
     bool isRunning() const                         { return running.load(); }
-    juce::int64 getCurrentStep() const             { return currentStep.load(); }
+    juce::int64 getCurrentTick() const             { return currentTick.load(); }   // voir Kit::locateTick
     double getCurrentBpm() const                   { return currentBpm.load(); }
     double getHostBpm() const                      { return hostBpm.load(); }
     bool isHostPlaying() const                     { return hostPlaying.load(); }
@@ -75,7 +78,8 @@ public:
     float getActivity (int trackIndex) const;
 
     static constexpr int maxVoices = 8;           // réglage « Voix » d'une piste : 1 (Mono) .. 8
-    static constexpr int voiceSlots = maxVoices + 2;   // + places pour les voix qui s'éteignent
+    static constexpr int maxSounds = 1 + dko::Track::maxLayers;   // son principal + couches
+    static constexpr int voiceSlots = 32;          // voix de tous les sons de la piste, + celles qui s'éteignent
 
 private:
     struct Voice
@@ -96,6 +100,8 @@ private:
         double loopFrom = 0.0, loopTo = 0.0;      // boucle (si loop)
         bool loop = false;
         juce::uint32 order = 0;                   // ordre de départ (la plus ancienne s'éteint en premier)
+        int layer = 0;                            // 0 : son principal ; 1.. : couche n
+        float layerGain = 1.0f, layerPan = 0.0f;  // volume et pan propres à la couche
     };
 
     struct TrackState
@@ -113,6 +119,8 @@ private:
     void renderTrack (int index, const EngineSnapshot&, TrackState&, const Event* events, int numEvents,
                       const Outputs&, int at, int n) noexcept;
     void start (TrackState&, const EngineSnapshot&, int index, float velocity, int tune) noexcept;
+    void startSound (TrackState&, const dko::Track&, const SampleData*, int layer, float velocity, int tune) noexcept;
+    static const SampleData* soundOf (const EngineSnapshot&, int track, int layer) noexcept;
     juce::uint32 nextOrder = 0;
     bool wasRunning = false;
     juce::Random random;
@@ -125,9 +133,9 @@ private:
 
     std::atomic<bool> internalPlaying { false }, running { false }, hostPlaying { false };
     std::atomic<bool> restartInternal { false }, reanchorRequested { false };
-    juce::int64 stepOrigin = 0;                   // case absolue où commence le tour (début de lecture)
+    juce::int64 tickOrigin = 0;                   // tic absolu où commence le tour (début de lecture)
     double internalPpq = 0.0;
-    std::atomic<juce::int64> currentStep { 0 };
+    std::atomic<juce::int64> currentTick { 0 };
     std::atomic<double> currentBpm { 120.0 }, hostBpm { 0.0 };
     std::array<std::atomic<float>, dko::Kit::maxTracks> activity {};
     std::array<std::atomic<float>, 2> fxReturn { { 1.0f, 1.0f } };

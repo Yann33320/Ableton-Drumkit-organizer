@@ -34,14 +34,50 @@ namespace
 }
 
 //==============================================================================
-SortPage::Pad::Pad (SortPage& o, int c) : juce::Button (Category::name (c)), owner (o), category (c)
+SortPage::Pad::Pad (SortPage& o, int c) : juce::Button (c >= 0 ? Category::name (c) : juce::String::fromUTF8 ("Nouvelle catégorie")), owner (o), category (c)
 {
-    onClick = [this] { owner.selectPad (category); };
+    setTooltip (c >= 0 ? juce::String::fromUTF8 ("Clic : voir ses sons · clic droit : renommer, changer la couleur")
+                       : juce::String::fromUTF8 ("Créer votre propre catégorie (ex. log drum, one shots de piano)"));
+}
+
+void SortPage::Pad::clicked (const juce::ModifierKeys& mods)
+{
+    if (category < 0)
+    {
+        owner.askName (juce::String::fromUTF8 ("Nouvelle catégorie"), {}, [o = &owner] (juce::String name)
+        {
+            const auto c = o->state.createCategory (name);
+            if (c >= 0)
+                o->selectPad (c);
+        });
+        return;
+    }
+    if (mods.isPopupMenu())
+        owner.showPadMenu (category, this);
+    else
+        owner.selectPad (category);
 }
 
 void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (4.0f);
+
+    if (category < 0)
+    {
+        // « + Nouvelle catégorie » : cadre en pointillés.
+        g.setColour (over ? theme::raised.withAlpha (0.6f) : juce::Colours::transparentBlack);
+        g.fillRoundedRectangle (r, theme::radius);
+        juce::Path outline, dashed;
+        outline.addRoundedRectangle (r.reduced (0.5f), theme::radius);
+        const float dashes[] = { 4.0f, 4.0f };
+        juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
+        g.setColour (theme::text.withAlpha (over ? 0.3f : 0.15f));
+        g.fillPath (dashed);
+        g.setColour (over ? theme::text : theme::textDim);
+        g.setFont (theme::body (12.5f));
+        g.drawFittedText (juce::String::fromUTF8 ("+\nNouvelle catégorie"), r.toNearestInt().reduced (6), juce::Justification::centred, 2, 1.0f);
+        return;
+    }
     const auto active = owner.currentPad == category;
     const auto count = owner.counts[(size_t) category];
 
@@ -62,9 +98,14 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
     }
 
     auto inner = r.reduced (12.0f, 10.0f);
+    // Couleur de la catégorie (la même partout : carte, pistes) : petite pastille devant le nom.
+    auto nameRow = inner.removeFromTop (18.0f);
+    g.setColour (theme::categoryColour (category));
+    g.fillEllipse (nameRow.removeFromLeft (10.0f).withSizeKeepingCentre (8.0f, 8.0f));
+    nameRow.removeFromLeft (6.0f);
     g.setFont (theme::bold (13.0f));
     g.setColour (count > 0 ? theme::text : theme::textDim);
-    g.drawText (getButtonText(), inner.removeFromTop (18.0f), juce::Justification::topLeft, true);
+    g.drawText (getButtonText(), nameRow.withTrimmedRight (14.0f), juce::Justification::centredLeft, true);
 
     g.setFont (theme::mono (juce::jlimit (16.0f, 26.0f, r.getHeight() * 0.28f)));
     g.setColour (active ? theme::accent : (count > 0 ? theme::text : theme::textDim.withAlpha (0.6f)));
@@ -79,7 +120,8 @@ void SortPage::Pad::paintButton (juce::Graphics& g, bool over, bool down)
 SortPage::SortPage (AppState& s) : state (s)
 {
     for (int c = 0; c < Category::count; ++c)
-        addAndMakeVisible (pads.add (new Pad (*this, c)));
+        addChildComponent (pads.add (new Pad (*this, c)));
+    addAndMakeVisible (newPad);
 
     genreFilter.onChange = [this] { rebuild(); };
     kitFilter.onChange = [this] { rebuild(); };
@@ -283,10 +325,82 @@ void SortPage::rebuild()
 
     list.updateContent();
     list.repaint();
+    if (! Category::isUsed (currentPad))
+        currentPad = Category::kick;
     for (auto* p : pads)
+    {
+        p->setButtonText (Category::name (p->category));
+        p->setVisible (Category::isUsed (p->category));
         p->repaint();
+    }
+    bool freeSlot = false;
+    for (int c = Category::firstCustom; c < Category::count; ++c)
+        freeSlot = freeSlot || ! Category::isUsed (c);
+    newPad.setVisible (freeSlot);
     resized();
     repaint();
+}
+
+void SortPage::askName (const juce::String& title, const juce::String& current, std::function<void (juce::String)> done)
+{
+    nameWindow = std::make_unique<juce::AlertWindow> (title, juce::String::fromUTF8 ("Nom de la catégorie (il sert aussi de nom de dossier dans la bibliothèque propre) :"),
+                                                      juce::MessageBoxIconType::NoIcon);
+    nameWindow->setLookAndFeel (&getLookAndFeel());
+    nameWindow->addTextEditor ("name", current);
+    nameWindow->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    nameWindow->addButton ("Annuler", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<SortPage> safe (this);
+    nameWindow->enterModalState (true, juce::ModalCallbackFunction::create ([safe, done] (int result)
+    {
+        if (safe == nullptr || safe->nameWindow == nullptr)
+            return;
+        const auto text = safe->nameWindow->getTextEditorContents ("name").trim();
+        safe->nameWindow.reset();
+        if (result == 1 && text.isNotEmpty())
+            done (text);
+    }), false);
+}
+
+void SortPage::showPadMenu (int category, juce::Component* anchor)
+{
+    // Palette proposée : bien distincte sur le fond sombre.
+    static const juce::uint32 palette[] = { 0xffe0503a, 0xffe8873a, 0xffd9a93a, 0xffb8b03a, 0xffa3c25c, 0xff5fd08a,
+                                            0xff3fb8b0, 0xff8ad0d0, 0xff4fa3e0, 0xff3a5fc8, 0xff8c9be8, 0xff9b6fd6,
+                                            0xffd45fd0, 0xffc2307a, 0xfff29bc4, 0xff8a5a36, 0xffe6e1d3, 0xff7e7a72 };
+    juce::PopupMenu menu, colours;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader (Category::name (category));
+    menu.addItem (1, juce::String::fromUTF8 ("Renommer…"));
+    for (int i = 0; i < (int) std::size (palette); ++i)
+    {
+        juce::PopupMenu::Item item (juce::String::fromUTF8 ("●●●●"));
+        item.itemID = 100 + i;
+        item.colour = juce::Colour (palette[i]);
+        item.isTicked = theme::categoryColour (category).getARGB() == palette[i];
+        colours.addItem (item);
+    }
+    colours.addSeparator();
+    colours.addItem (99, juce::String::fromUTF8 ("Couleur d'origine"), Category::colourOverride (category) != 0);
+    menu.addSubMenu ("Couleur", colours);
+    if (category < Category::firstCustom)
+        menu.addItem (2, juce::String::fromUTF8 ("Nom d'origine (") + Category::defaultName (category) + ")", Category::name (category) != Category::defaultName (category));
+    else
+        menu.addItem (3, juce::String::fromUTF8 ("Supprimer la catégorie (ses sons repassent en « Non classé »)"));
+
+    juce::Component::SafePointer<SortPage> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor), [safe, category] (int id)
+    {
+        if (safe == nullptr || id == 0)
+            return;
+        auto& st = safe->state;
+        if (id == 1)
+            safe->askName (juce::String::fromUTF8 ("Renommer la catégorie"), Category::name (category),
+                           [safe, category] (juce::String name) { if (safe != nullptr) safe->state.setCategoryName (category, name); });
+        else if (id == 2)  st.setCategoryName (category, {});
+        else if (id == 3)  st.deleteCategory (category);
+        else if (id == 99) st.setCategoryColour (category, 0);
+        else if (id >= 100 && id - 100 < (int) std::size (palette)) st.setCategoryColour (category, palette[id - 100]);
+    });
 }
 
 void SortPage::selectPad (int category)
@@ -305,7 +419,8 @@ void SortPage::changeCategory (std::vector<int> sounds, juce::Component* anchor)
     menu.addSectionHeader (sounds.size() == 1 ? juce::String::fromUTF8 ("Ranger ce son dans")
                                               : juce::String::fromUTF8 ("Ranger ces ") + juce::String ((int) sounds.size()) + juce::String::fromUTF8 (" sons dans"));
     for (int c = 0; c < Category::count; ++c)
-        menu.addItem (c + 1, Category::name (c), true, sounds.size() == 1 && state.categoryOf (sounds.front()) == c);
+        if (Category::isUsed (c))
+            menu.addItem (c + 1, Category::name (c), true, sounds.size() == 1 && state.categoryOf (sounds.front()) == c);
 
     auto options = juce::PopupMenu::Options().withParentComponent (getTopLevelComponent());
     options = anchor != nullptr ? options.withTargetComponent (anchor) : options.withMousePosition();
@@ -471,11 +586,22 @@ void SortPage::resized()
     r.removeFromLeft (16);
     listPane = r;
 
-    const auto rowsOfPads = (Category::count + padColumns - 1) / padColumns;
+    int shown = 0;
+    for (auto* p : pads)
+        shown += p->isVisible() ? 1 : 0;
+    if (newPad.isVisible())
+        ++shown;
+    const auto rowsOfPads = juce::jmax (1, (shown + padColumns - 1) / padColumns);
     const auto padW = grid.getWidth() / padColumns;
     const auto padH = juce::jmin (padW, grid.getHeight() / rowsOfPads);
-    for (int c = 0; c < pads.size(); ++c)
-        pads[c]->setBounds (grid.getX() + (c % padColumns) * padW, grid.getY() + (c / padColumns) * padH, padW, padH);
+    int slot = 0;
+    for (auto* p : pads)
+        if (p->isVisible())
+        {
+            p->setBounds (grid.getX() + (slot % padColumns) * padW, grid.getY() + (slot / padColumns) * padH, padW, padH);
+            ++slot;
+        }
+    newPad.setBounds (grid.getX() + (slot % padColumns) * padW, grid.getY() + (slot / padColumns) * padH, padW, padH);
 
     auto lp = listPane.reduced (6);
     lp.removeFromTop (44);

@@ -72,6 +72,7 @@ private:
 
     juce::ComboBox lengthBox, signatureBox;
     juce::TextButton groovesButton { "Grooves" };
+    juce::TextButton tripletButton { "Ternaire" };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::OwnedArray<juce::TextButton> pageButtons;
     int page = 0;

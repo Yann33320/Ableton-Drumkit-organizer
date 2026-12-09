@@ -7,15 +7,15 @@ using namespace layout;
 namespace
 {
     // Texte de la fenêtre « Quoi de neuf » : à réécrire à chaque version.
-    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.2.1";
+    const char* const whatsNewTitle = "Quoi de neuf dans Twinless 3.3.1";
     const char* const whatsNewItems[] = {
-        "Plus de clics : un coup qui en coupe un autre, la fin d'un son, un son changé, Muet / Solo, un réglage tourné pendant la lecture passent tous par un micro-fondu.",
-        "Voix par piste (à la place du bouton G) : Mono, le coup précédent s'éteint en douceur (808), ou 2 à 8 voix qui se superposent (roulements).",
-        "Filtre : Drive et circuits SVF, MS2, DFM, PRD et Diode, résonance, « garder le grave ». Clic sous la glissière du filtre.",
-        "Accentuation propre à chaque piste, case « A » par piste, boutons 1/8, 1/4, 1/2 actifs. Enveloppe aux poignées comme dans Ableton.",
-        "Clic sur un pattern : il est joué seul, même avec un ordre de lecture ; clic dans l'ordre : tout l'ordre depuis là. « + » copie le pattern A. Notes MIDI à partir de Do 3 (C3).",
-        "Carte : plus de noms écrits dessus, volet de droite deux fois plus fin, nom du son en haut, interrupteur Disque / Globe, dézoom plus loin, recherche qui marche (Échap, Entrée, clic ailleurs) et qui mène au son trouvé le plus proche, clic droit sur un filtre pour l'enlever.",
-        "Aide au survol en bas à gauche, numéro de version, nouveau logo, roue crantée pour les réglages, flamme pour l'échange à chaud." };
+        "Sons empilés : jusqu'à 3 couches par piste, chacune avec son volume, son pan, sa hauteur et son début. Clic droit sur la pastille de la piste, ou Maj + flèche sur la Carte.",
+        "Grille ternaire (bouton « Ternaire » du séquenceur) : 3 cases par temps, la longueur et les coups s'adaptent. Voix à 1 (Mono) par défaut.",
+        "Stop coupe le son tout de suite. Une note supprimée remet sa hauteur à zéro. Points de roulement et de hauteur plus gros, avec ‹ › au survol.",
+        "Carte : le cercle suit le son écouté dans la liste ou la barre du bas (le son de départ reste marqué), le bouton dossier ouvre bien ce son, clic dans le vide = son le plus proche, recherche sans cercles blancs, nom du son plus gros, Échap désélectionne.",
+        "Présélection : le marque-page de la barre du bas met un son de côté, la liste est dans l'onglet « Présél. » à droite. Arrivée douce sur le Globe.",
+        "Tri : créez vos propres catégories (log drum, one shots…), renommez-les et changez leurs couleurs (clic droit sur un pad).",
+        "Zoom de toute la fenêtre en bas à droite, avec un zoom par défaut. Nouveaux circuits de filtre : OTA (doux) et Comb (peigne)." };
 }
 
 //==============================================================================
@@ -479,6 +479,8 @@ Workspace::Workspace (PluginProcessor& p)
     column.onAssign = [this] (int track) { mapPage.assignToTrack (track); };
     mapPage.onAssigned = [this] (int track) { showDock (track); };
     column.onTrackSettings = [this] (int track) { openTrackSettings (track); };
+    column.onLayers = [this] (int track) { openLayers (track); };
+    column.onLayer = [this] (int track) { mapPage.layerOnTrack (track); };
     column.onMutate = [this] (int track, bool wholeKit) { openMutation (track, wholeKit); };
     column.onHotSwap = [this] (int track)
     {
@@ -503,6 +505,30 @@ Workspace::Workspace (PluginProcessor& p)
 
     library.getSettingsPage().onWhatsNew = [this] { showWhatsNew(); };
     sequencerPage.onEditSound = [this] (int t) { openSampleEditor (t); };
+
+    // Zoom de la fenêtre : liste en bas à droite ; la dernière ligne garde le zoom choisi par défaut.
+    for (int pct : { 75, 90, 100, 110, 125, 150, 175, 200 })
+        zoomBox.addItem (juce::String (pct) + " %", pct);
+    zoomBox.addSeparator();
+    zoomBox.addItem (juce::String::fromUTF8 ("Ouvrir toujours à ce zoom"), 1000);
+    zoomBox.addItem (juce::String::fromUTF8 ("Oublier le zoom par défaut"), 1001);
+    zoomBox.setTooltip (juce::String::fromUTF8 ("Zoom de toute la fenêtre · « Ouvrir toujours à ce zoom » : la fenêtre s'ouvre à cette taille dans chaque projet"));
+    zoomBox.onChange = [this]
+    {
+        const auto id = zoomBox.getSelectedId();
+        const auto shown = zoomBox.getProperties()["zoom"];
+        const auto current = shown.isVoid() ? 1.0f : (float) (double) shown;
+        if (id == 1000)
+            state.setDefaultZoom (current);
+        else if (id == 1001)
+            state.setDefaultZoom (0.0f);
+        else if (id > 0 && onZoom)
+            onZoom ((float) id / 100.0f);
+        showZoom (current);
+        if (id >= 1000)
+            showZoom (current);
+    };
+    addAndMakeVisible (zoomBox);
 
     kit.addChangeListener (this);
     state.addChangeListener (this);
@@ -649,6 +675,27 @@ void Workspace::openTrackSettings (int track)
     trackSettings->grabKeyboardFocus();
 }
 
+void Workspace::showZoom (float z)
+{
+    zoomBox.getProperties().set ("zoom", (double) z);
+    const auto pct = juce::roundToInt (z * 100.0f);
+    const auto isDefault = state.getSettings().defaultZoom > 0.0f && juce::roundToInt (state.getSettings().defaultZoom * 100.0f) == pct;
+    zoomBox.setText (juce::String (pct) + " %" + (isDefault ? juce::String::fromUTF8 ("  ★") : juce::String()), juce::dontSendNotification);
+}
+
+void Workspace::openLayers (int track)
+{
+    if (! juce::isPositiveAndBelow (track, (int) kit.get().tracks.size()))
+        return;
+    layersWindow = std::make_unique<LayersWindow> (kit, processor.getEngine(), track);
+    layersWindow->onClose = [safe = juce::Component::SafePointer<Workspace> (this)] { juce::MessageManager::callAsync ([safe] { if (safe) { safe->layersWindow.reset(); safe->grabKeyboardFocus(); } }); };
+    layersWindow->getMapSound = [this] { return mapPage.currentSound(); };
+    addAndMakeVisible (*layersWindow);
+    releaseKeyboard (*layersWindow);
+    layersWindow->setBounds (getLocalBounds());
+    layersWindow->grabKeyboardFocus();
+}
+
 void Workspace::showDock (int track)
 {
     if (dock == nullptr)
@@ -703,7 +750,7 @@ void Workspace::releaseKeyboard (juce::Component& c)
 {
     if (dynamic_cast<juce::TextEditor*> (&c) == nullptr && &c != this)
         c.setWantsKeyboardFocus (dynamic_cast<SampleEditor*> (&c) != nullptr || dynamic_cast<MutationWindow*> (&c) != nullptr
-                                 || dynamic_cast<TrackSettings*> (&c) != nullptr);
+                                 || dynamic_cast<TrackSettings*> (&c) != nullptr || dynamic_cast<LayersWindow*> (&c) != nullptr);
     for (auto* child : c.getChildren())
         releaseKeyboard (*child);
 }
@@ -763,7 +810,7 @@ void Workspace::resized()
     if (help != nullptr)
     {
         help->setBounds (0, getHeight() - HelpPanel::height, libraryOpen ? LibrarySpace::sidebarWidth : columnWidth + stripWidth, HelpPanel::height);
-        if (sampleEditor == nullptr && trackSettings == nullptr && mutation == nullptr && whatsNew == nullptr && splash == nullptr && ! createPanel.isVisible())
+        if (sampleEditor == nullptr && trackSettings == nullptr && layersWindow == nullptr && mutation == nullptr && whatsNew == nullptr && splash == nullptr && ! createPanel.isVisible())
             help->toFront (false);
     }
     if (createPanel.isVisible())
@@ -776,6 +823,10 @@ void Workspace::resized()
         sampleEditor->setBounds (getLocalBounds());
     if (trackSettings != nullptr)
         trackSettings->setBounds (getLocalBounds());
+    if (layersWindow != nullptr)
+        layersWindow->setBounds (getLocalBounds());
+    zoomBox.setBounds (getWidth() - 96 - 8, getHeight() - 24 - 5, 96, 24);
+    zoomBox.toFront (false);
     if (mutation != nullptr)
         mutation->setBounds (getLocalBounds());
 }
@@ -866,6 +917,8 @@ bool Workspace::keyPressed (const juce::KeyPress& key)
     {
         if (whatsNew != nullptr) { whatsNew.reset(); return true; }
         if (libraryOpen)         { closeLibrary(); return true; }
+        // 3.3.1 : sur la Carte, Échap enlève le son choisi (la recherche, elle, se quitte d'abord).
+        if (tab == Tab::map)     return mapPage.deselect();
         return false;
     }
 
@@ -1023,7 +1076,15 @@ MainView::MainView (PluginProcessor& p) : AudioProcessorEditor (p), processor (p
     if (auto* c = getConstrainer())
         c->setFixedAspectRatio ((double) designWidth / (double) designHeight);
 
-    const auto width = p.editorWidth > 0 ? juce::jlimit (designWidth * 3 / 4, designWidth * 2, p.editorWidth) : 1280;
+    // 3.3.1 : zoom par défaut choisi par l'utilisateur, sinon la taille enregistrée dans le projet.
+    const auto defaultZoom = p.getAppState().getSettings().defaultZoom;
+    const auto width = defaultZoom > 0.0f ? juce::jlimit (designWidth * 3 / 4, designWidth * 2, juce::roundToInt (designWidth * defaultZoom))
+                     : p.editorWidth > 0 ? juce::jlimit (designWidth * 3 / 4, designWidth * 2, p.editorWidth) : 1280;
+    workspace->onZoom = [this] (float z)
+    {
+        const auto w = juce::jlimit (designWidth * 3 / 4, designWidth * 2, juce::roundToInt (designWidth * z));
+        setSize (w, juce::roundToInt (w * (double) designHeight / designWidth));
+    };
     setSize (width, juce::roundToInt (width * (double) designHeight / designWidth));
 }
 
@@ -1043,5 +1104,6 @@ void MainView::resized()
     const auto scale = juce::jmin ((float) getWidth() / (float) designWidth, (float) getHeight() / (float) designHeight);
     workspace->setBounds (0, 0, designWidth, designHeight);
     workspace->setTransform (juce::AffineTransform::scale (scale));
+    workspace->showZoom (scale);
     processor.editorWidth = getWidth();
 }

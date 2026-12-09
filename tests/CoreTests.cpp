@@ -408,6 +408,26 @@ public:
         const auto root = juce::File::getCurrentWorkingDirectory().getChildFile ("Kits").getFullPathName();
         const auto at = [&] (const char* rel) { return named (root + juce::File::getSeparatorString() + juce::String::fromUTF8 (rel).replaceCharacter ('/', juce::File::getSeparatorChar())); };
 
+        beginTest (juce::String::fromUTF8 ("Catégories perso : création, mots-clés, renommage"));
+        {
+            juce::StringArray names;
+            for (int i = 0; i < Category::count; ++i) names.add ({});
+            names.set (Category::firstCustom, "Log drum");
+            names.set (Category::kick, "Grosse caisse");
+            Category::setCustomisation (names, {});
+            expect (Category::isUsed (Category::firstCustom));
+            expect (! Category::isUsed (Category::firstCustom + 1));
+            expectEquals (Category::name (Category::kick), juce::String ("Grosse caisse"));
+            expectEquals (Category::fromName ("Kick"), (int) Category::kick);           // nom d'origine
+            expectEquals (Category::fromName ("Grosse caisse"), (int) Category::kick);  // nouveau nom
+            expectEquals (Category::fromName ("Perso 1"), (int) Category::firstCustom); // clé enregistrée
+            Classifier custom;
+            custom.setCategoryKeywords (Classifier::defaultCategoryKeywords() + "\nLog drum: logdrum, log drum\n");
+            expectEquals (custom.suggest (at ("Pack/Afro LogDrum 3.wav"), root).category, (int) Category::firstCustom);
+            Category::setCustomisation ({}, {});
+            expect (! Category::isUsed (Category::firstCustom));
+        }
+
         beginTest (juce::String::fromUTF8 ("Découpage des noms"));
         expectEquals (Classifier::tokenise ("Big_KickHard02.wav").joinIntoString (" "), juce::String ("big kick hard 02 wav"));
         expectEquals (Classifier::tokenise ("OpenHH-3").joinIntoString (" "), juce::String ("open hh 3"));
@@ -1000,6 +1020,77 @@ struct KitTests final : public juce::UnitTest
             expectEquals (c.totalSteps(), 48);
         }
 
+        beginTest (juce::String::fromUTF8 ("Grille ternaire : longueur, coups replacés, lecture et export"));
+        {
+            Kit c = Kit::makeDefault();
+            auto& st = c.tracks[0].steps[0];
+            for (int i : { 0, 4, 8, 12 })
+                st[(size_t) i] = 1.0f;                 // un coup par temps
+            c.tracks[0].setTune (0, 4, 5);
+            c.setTriplet (0, true);
+            expectEquals (c.patterns[0].length, 12);
+            for (int i : { 0, 3, 6, 9 })
+                expectEquals (c.tracks[0].stepAt (0, i), 1.0f);
+            expectEquals (c.tracks[0].tuneAt (0, 3), 5);
+            expectEquals ((int) c.totalTicks(), 48);   // une mesure, comme en binaire
+            const auto pos = c.locateTick (13);
+            expectEquals (pos.step, 3);
+            expectEquals (pos.tickInStep, 1);
+            expectEquals (pos.stepTicks, 4);
+
+            // Ordre A (binaire) puis B (ternaire) : B commence après les 48 tics de A.
+            Kit d = Kit::makeDefault();
+            d.addPattern (0);
+            d.setTriplet (1, true);
+            d.chain = { 0, 1 };
+            expectEquals (d.locateTick (47).pattern, 0);
+            expectEquals (d.locateTick (48).pattern, 1);
+            expectEquals (d.locateTick (52).step, 1);
+
+            // Export MIDI : un coup ternaire tous les 1/3 de temps (320 tics MIDI).
+            Kit e = Kit::makeDefault();
+            e.setTriplet (0, true);
+            e.tracks[0].steps[0][0] = e.tracks[0].steps[0][1] = 1.0f;
+            const auto seq = e.toMidi (0);
+            juce::Array<double> ons;
+            for (int i = 0; i < seq.getNumEvents(); ++i)
+                if (seq.getEventPointer (i)->message.isNoteOn())
+                    ons.add (seq.getEventPointer (i)->message.getTimeStamp());
+            expectEquals (ons.size(), 2);
+            expectWithinAbsoluteError (ons[1] - ons[0], 320.0, 0.5);
+
+            c.setTriplet (0, false);
+            expectEquals (c.patterns[0].length, 16);
+            expectEquals (c.tracks[0].stepAt (0, 12), 1.0f);
+        }
+
+        beginTest (juce::String::fromUTF8 ("Sons empilés : enregistrement et relecture, voix à 1 par défaut"));
+        {
+            Kit c = Kit::makeDefault();
+            expectEquals (c.tracks[0].voices, 1);
+            Track::Layer l;
+            l.sample = "/tmp/couche.wav";
+            l.category = 13;
+            l.level = 0.5f;
+            l.pan = -0.4f;
+            l.pitch = 7.0f;
+            l.start = 0.1f;
+            l.mute = true;
+            c.tracks[1].layers.push_back (l);
+            c.patterns[0].triplet = true;
+            const auto back = Kit::fromTree (c.toTree());
+            expectEquals ((int) back.tracks[1].layers.size(), 1);
+            const auto& b = back.tracks[1].layers[0];
+            expectEquals (b.sample, l.sample);
+            expectEquals (b.category, 13);
+            expectWithinAbsoluteError (b.level, 0.5f, 0.001f);
+            expectWithinAbsoluteError (b.pan, -0.4f, 0.001f);
+            expectWithinAbsoluteError (b.pitch, 7.0f, 0.001f);
+            expectWithinAbsoluteError (b.start, 0.1f, 0.001f);
+            expect (b.mute);
+            expect (back.patterns[0].triplet);
+        }
+
         beginTest ("Moteur : joue les cases, muet, groupes de coupure");
         SequencerEngine engine;
         engine.prepare (44100.0);
@@ -1266,8 +1357,11 @@ struct ClickTests final : public juce::UnitTest
             };
             const auto lowInLp = measure (-0.7f, 60.0), highInLp = measure (-0.7f, 8000.0);
             const auto lowInHp = measure (0.7f, 60.0), highInHp = measure (0.7f, 8000.0);
-            expect (highInLp < lowInLp * 0.3, filterTypeName (type) + " passe-bas");
-            expect (lowInHp < highInHp * 0.3, filterTypeName (type) + " passe-haut");
+            if (type != filterComb)   // le peigne n'est pas un passe-bas / passe-haut
+            {
+                expect (highInLp < lowInLp * 0.3, filterTypeName (type) + " passe-bas");
+                expect (lowInHp < highInHp * 0.3, filterTypeName (type) + " passe-haut");
+            }
 
             // Résonance et drive au maximum : le son reste fini et borné.
             f.reset();

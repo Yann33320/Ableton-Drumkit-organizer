@@ -21,6 +21,10 @@ struct Settings
     juce::String outputFolder;                        // dernier dossier de bibliothèque propre
     juce::StringArray favourites;                     // chemins des sons favoris (cœur sur la carte)
     juce::String lastSeenVersion;                     // dernière version ouverte (fenêtre « Quoi de neuf »)
+    juce::StringArray categoryNames;                  // 3.3.1 : nom de chaque catégorie (vide = d'origine), par id
+    juce::Array<juce::int64> categoryColours;         // couleur de chaque catégorie (0 = d'origine), par id
+    juce::StringArray shortlist;                      // présélection de la carte (chemins)
+    float defaultZoom = 0.0f;                         // zoom de la fenêtre à l'ouverture (0 = taille du projet)
 };
 
 namespace Library

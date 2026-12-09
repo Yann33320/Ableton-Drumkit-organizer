@@ -36,6 +36,8 @@ public:
     // Carte : couleur du son choisi (transparent = aucun son choisi, pas de flèches).
     void setArrowColour (juce::Colour);
     std::function<void (int track)> onAssign;
+    std::function<void (int track)> onLayer;          // Maj + flèche : empiler le son choisi (3.3.1)
+    std::function<void (int track)> onLayers;         // clic droit sur la pastille : fenêtre « Sons empilés »
 
     // Échange à chaud : bouton à deux flèches sur chaque piste. Allumé, chaque son cliqué
     // sur la Carte remplace celui de la piste (-1 = éteint).

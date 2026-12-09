@@ -1,5 +1,6 @@
 #include "Theme.h"
 #include <BinaryData.h>
+#include "../core/Classifier.h"
 
 namespace theme
 {
@@ -7,9 +8,16 @@ juce::Colour categoryColour (int category)
 {
     // Kick, Snare, Clap, Hi-hat fermé, Hi-hat ouvert, Cymbale, Tom, Perc, 808, FX, Voix, Non classé
     // (palette « Ambre » : 12 couleurs bien distinctes, validées par Yann le 07/12/2026).
+    // 3.3.1 : puis 8 couleurs pour les catégories créées par l'utilisateur ; chaque couleur peut
+    // être changée dans la page Tri.
     static const juce::uint32 colours[] = { 0xffe0503a, 0xffd9a93a, 0xff8c9be8, 0xffa3c25c, 0xff3fb8b0, 0xffe6e1d3,
-                                            0xffc2307a, 0xff9b6fd6, 0xff3a5fc8, 0xff8a5a36, 0xfff29bc4, 0xff7e7a72 };
-    return juce::Colour (colours[juce::jlimit (0, 11, category)]);
+                                            0xffc2307a, 0xff9b6fd6, 0xff3a5fc8, 0xff8a5a36, 0xfff29bc4, 0xff7e7a72,
+                                            0xffe8873a, 0xff5fd08a, 0xff4fa3e0, 0xffd45fd0, 0xffb8b03a, 0xff6a8f6a,
+                                            0xffe06a8a, 0xff8ad0d0 };
+    const auto c = juce::jlimit (0, dko::Category::count - 1, category);
+    if (const auto custom = dko::Category::colourOverride (c); custom != 0)
+        return juce::Colour (custom);
+    return juce::Colour (colours[c]);
 }
 
 //==============================================================================
@@ -310,6 +318,13 @@ void drawIcon (juce::Graphics& g, int icon, juce::Rectangle<float> box, juce::Co
             p.lineTo (8.0f, 8.0f);
             p.addCentredArc (12.0f, 8.0f, 4.0f, 4.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
             if (icon == 26) p.lineTo (16.0f, 11.0f); else p.lineTo (16.0f, 6.5f);
+            break;
+        case 28: // Présélection : marque-page avec un plus
+        case 29: // Présélection (son déjà dedans) : marque-page coché
+            p.startNewSubPath (6.0f, 3.5f); p.lineTo (18.0f, 3.5f); p.lineTo (18.0f, 21.0f);
+            p.lineTo (12.0f, 16.5f); p.lineTo (6.0f, 21.0f); p.closeSubPath();
+            if (icon == 28) { p.startNewSubPath (12.0f, 7.0f); p.lineTo (12.0f, 13.0f); p.startNewSubPath (9.0f, 10.0f); p.lineTo (15.0f, 10.0f); }
+            else            { p.startNewSubPath (9.0f, 10.0f); p.lineTo (11.5f, 12.5f); p.lineTo (15.5f, 7.5f); }
             break;
         default: // Actualiser : flèche circulaire
             p.addCentredArc (12, 12, 7, 7, 0.0f, 0.5f, juce::MathConstants<float>::twoPi - 0.3f, true);

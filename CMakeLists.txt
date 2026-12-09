@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(Twinless VERSION 3.2.1)
+project(Twinless VERSION 3.3.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -87,6 +87,7 @@ target_sources(Twinless
         src/ui/SequencerPage.cpp
         src/ui/SampleEditor.cpp
         src/ui/TrackSettings.cpp
+        src/ui/LayersWindow.cpp
         src/ui/MutationWindow.cpp
         src/ui/WaveformView.cpp
         src/ui/HomePage.cpp

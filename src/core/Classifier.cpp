@@ -5,17 +5,80 @@ namespace dko
 {
 namespace Category
 {
-    juce::String name (int id)
+    namespace
+    {
+        struct Custom
+        {
+            juce::SpinLock lock;
+            juce::StringArray names;
+            juce::Array<juce::int64> colours;
+        };
+        Custom& custom()
+        {
+            static Custom c;
+            return c;
+        }
+    }
+
+    juce::String defaultName (int id)
     {
         static const char* names[] = { "Kick", "Snare", "Clap", "Hi-hat fermé", "Hi-hat ouvert", "Cymbale", "Tom",
                                        "Percussion", "808", "FX", "Voix", "Non classé" };
-        return juce::isPositiveAndBelow (id, (int) count) ? juce::String::fromUTF8 (names[id]) : juce::String();
+        return juce::isPositiveAndBelow (id, (int) firstCustom) ? juce::String::fromUTF8 (names[id]) : juce::String();
+    }
+
+    juce::String key (int id)
+    {
+        if (id < firstCustom)
+            return defaultName (id);
+        return "Perso " + juce::String (id - firstCustom + 1);
+    }
+
+    juce::String name (int id)
+    {
+        if (! juce::isPositiveAndBelow (id, (int) count))
+            return {};
+        auto& c = custom();
+        const juce::SpinLock::ScopedLockType sl (c.lock);
+        const auto n = c.names[id].trim();
+        return n.isNotEmpty() ? n : (id < firstCustom ? defaultName (id) : key (id));
+    }
+
+    bool isUsed (int id)
+    {
+        if (! juce::isPositiveAndBelow (id, (int) count))
+            return false;
+        if (id < firstCustom)
+            return true;
+        auto& c = custom();
+        const juce::SpinLock::ScopedLockType sl (c.lock);
+        return c.names[id].trim().isNotEmpty();
+    }
+
+    juce::uint32 colourOverride (int id)
+    {
+        auto& c = custom();
+        const juce::SpinLock::ScopedLockType sl (c.lock);
+        return juce::isPositiveAndBelow (id, c.colours.size()) ? (juce::uint32) c.colours[id] : 0u;
+    }
+
+    void setCustomisation (const juce::StringArray& names, const juce::Array<juce::int64>& colours)
+    {
+        auto& c = custom();
+        const juce::SpinLock::ScopedLockType sl (c.lock);
+        c.names = names;
+        c.colours = colours;
+        while (c.names.size() < count)   c.names.add ({});
+        while (c.colours.size() < count) c.colours.add (0);
     }
 
     int fromName (const juce::String& n)
     {
+        const auto t = n.trim();
+        if (t.isEmpty())
+            return -1;
         for (int i = 0; i < count; ++i)
-            if (name (i).equalsIgnoreCase (n.trim()))
+            if (key (i).equalsIgnoreCase (t) || (isUsed (i) && name (i).equalsIgnoreCase (t)) || defaultName (i).equalsIgnoreCase (t))
                 return i;
         return -1;
     }
@@ -106,11 +169,11 @@ std::vector<Classifier::Keywords> Classifier::parse (const juce::String& text)
 void Classifier::setCategoryKeywords (const juce::String& text)
 {
     // Seules les lignes dont le nom est une catégorie connue comptent, dans l'ordre des pads.
-    categories.assign ((size_t) Category::unsorted, {});
+    categories.assign ((size_t) Category::count, {});
     for (auto& k : parse (text))
     {
         const auto id = Category::fromName (k.label);
-        if (id >= 0 && id < Category::unsorted)
+        if (id >= 0 && id != Category::unsorted)
         {
             auto& target = categories[(size_t) id];
             target.label = Category::name (id);

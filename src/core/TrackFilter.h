@@ -3,7 +3,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 // Filtre d'une piste du séquenceur (Twinless 3.2.1) : Drive (saturation avant le filtre,
-// volume compensé) puis un des circuits SVF, MS2, DFM, PRD (ladder) ou Diode, en passe-bas
+// volume compensé) puis un des circuits SVF, MS2, DFM, PRD (ladder), Diode, OTA ou Comb (peigne), en passe-bas
 // ou passe-haut. La partie qui sature tourne en suréchantillonnage 2x (moins de repliement
 // sur les hats). Aucun changement ne coupe le son d'un coup : fréquence, drive et résonance
 // glissent, et un changement de mode ou de circuit passe par un micro-fondu (pas de clic).
@@ -46,6 +46,8 @@ private:
         float s1 = 0.0f, s2 = 0.0f;      // états du SVF
         float st[4] {};                  // étages de l'échelle
         float last = 0.0f;               // dernière sortie (réinjection)
+        std::vector<float> comb;         // retard du filtre en peigne
+        int combPos = 0;
     };
 
     float runSample (Channel&, float x) noexcept;
@@ -65,6 +67,8 @@ private:
     float cutoff = 1000.0f, drive = 0.0f, resonance = 0.2f;
     bool keepLow = true;
     float g = 0.1f;                      // coefficient des filtres (tan)
+    float combDelay = 100.0f;            // peigne : retard en échantillons suréchantillonnés
+    int combSize = 0;
     int coeffCounter = 0;
     bool first = true;
 };

@@ -11,6 +11,7 @@
 #include "ui/CreateLibraryPanel.h"
 #include "ui/SampleEditor.h"
 #include "ui/TrackSettings.h"
+#include "ui/LayersWindow.h"
 #include "ui/MutationWindow.h"
 
 class PluginProcessor;
@@ -40,9 +41,14 @@ public:
     void showWhatsNew();
     void openSampleEditor (int track);
     void openTrackSettings (int track);
+    void openLayers (int track);
     void openMutation (int track, bool wholeKit = false);
     void showDock (int track);
     void hideDock();
+
+    // 3.3.1 : zoom de toute la fenêtre (liste en bas à droite) et zoom par défaut à l'ouverture.
+    std::function<void (float)> onZoom;
+    void showZoom (float);
 
     class TabBar;
     class TempoBox;
@@ -86,10 +92,12 @@ private:
     std::unique_ptr<WhatsNew> whatsNew;
     std::unique_ptr<SampleEditor> sampleEditor;
     std::unique_ptr<TrackSettings> trackSettings;
+    std::unique_ptr<LayersWindow> layersWindow;
     std::unique_ptr<MutationWindow> mutation;
     std::unique_ptr<Dock> dock;
     std::unique_ptr<HelpPanel> help;            // aide au survol, fixe en bas à gauche (comme la Vue d'aide d'Ableton)                  // Carte : ligne du séquenceur de la piste qui vient de recevoir un son
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::ComboBox zoomBox;
 
     std::vector<std::pair<int, std::vector<float>>> clipboard;   // pattern copié : (id de piste, cases)
     juce::Rectangle<int> topBar, kitArea;

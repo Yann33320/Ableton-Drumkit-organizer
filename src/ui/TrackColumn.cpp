@@ -260,6 +260,18 @@ void TrackColumn::paint (juce::Graphics& g)
             g.setFont (theme::bold (11.5f));
             g.setColour (t.sample.isEmpty() ? colour.withAlpha (0.6f) : colour.brighter (0.2f));
             g.drawText (dko::Kit::initials (t.name), pad, juce::Justification::centred);
+            if (! t.layers.empty())
+            {
+                // Sons empilés : petite pastille « +n » en bas à droite.
+                const auto badge = juce::Rectangle<float> (pad.getRight() - 12.0f, pad.getBottom() - 11.0f, 16.0f, 13.0f);
+                g.setColour (theme::background);
+                g.fillRoundedRectangle (badge.expanded (1.5f), 6.0f);
+                g.setColour (colour);
+                g.fillRoundedRectangle (badge, 6.0f);
+                g.setColour (theme::background);
+                g.setFont (theme::bold (9.5f));
+                g.drawText ("+" + juce::String ((int) t.layers.size()), badge, juce::Justification::centred);
+            }
 
             // Nom et son, centrés sur la pastille.
             auto text = juce::Rectangle<int> (72, r.getCentreY() - 19, mutateBounds (i).getX() - 78, 38);
@@ -448,13 +460,13 @@ void TrackColumn::mouseMove (const juce::MouseEvent& e)
         if (s >= 0 && mode == Mode::sequencer)
             tip = juce::String::fromUTF8 ("Glisser vers Ableton : la piste devient un clip MIDI · avec Alt (Option sur Mac) : le son arrive dans un Simpler");
         else if (s >= 0 && ! arrowColour.isTransparent())
-            tip = juce::String::fromUTF8 ("Mettre le son choisi sur cette piste");
+            tip = juce::String::fromUTF8 ("Mettre le son choisi sur cette piste · Maj + clic : l'empiler sur le son de la piste");
         else if (overMutate)
             tip = juce::String::fromUTF8 ("Muter : le plugin crée des variantes de ce son (graine et mutations)");
         else if (overSwap)
             tip = juce::String::fromUTF8 ("Échange à chaud : chaque son cliqué sur la Carte remplace celui de la piste (Ctrl/Cmd+Z pour revenir)");
         else if (t >= 0)
-            tip = juce::String::fromUTF8 ("Clic : choisir · pastille : écouter · double-clic : renommer · glisser : déplacer · clic droit : menu");
+            tip = juce::String::fromUTF8 ("Clic : choisir · pastille : écouter (clic droit : sons empilés) · double-clic : renommer · glisser : déplacer · clic droit : menu");
         setTooltip (tip);
         setMouseCursor (add || (s >= 0 && (mode == Mode::sequencer || ! arrowColour.isTransparent()))
                         ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
@@ -491,8 +503,11 @@ void TrackColumn::mouseDown (const juce::MouseEvent& e)
             return;
         downTrack = t;
         downOnStrip = true;
-        if (mode == Mode::map && ! arrowColour.isTransparent() && onAssign)
-            onAssign (t);
+        if (mode == Mode::map && ! arrowColour.isTransparent())
+        {
+            if (e.mods.isShiftDown() && onLayer) onLayer (t);
+            else if (onAssign)                  onAssign (t);
+        }
         return;
     }
 
@@ -503,7 +518,11 @@ void TrackColumn::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isPopupMenu())
     {
         kit.selectTrack (t);
-        showTrackMenu (t);
+        // 3.3.1 : clic droit sur la pastille (le rond qui s'allume) : les sons empilés de la piste.
+        if (padBounds (t).expanded (4).contains (p) && onLayers)
+            onLayers (t);
+        else
+            showTrackMenu (t);
         return;
     }
 
@@ -668,6 +687,7 @@ void TrackColumn::showTrackMenu (int track)
 
     menu.addSectionHeader (t.name);
     menu.addItem (7, juce::String::fromUTF8 ("Réglages de la piste…"));
+    menu.addItem (10, juce::String::fromUTF8 ("Sons empilés (couches)…"));
     menu.addItem (8, juce::String::fromUTF8 ("Muter…"), t.sample.isNotEmpty());
     menu.addItem (9, juce::String::fromUTF8 ("Muter le kit…"));
     menu.addItem (1, "Renommer");
@@ -692,6 +712,7 @@ void TrackColumn::showTrackMenu (int track)
         if (id == 7)      { if (safe->onTrackSettings) safe->onTrackSettings (track); }
         else if (id == 8) { if (safe->onMutate) safe->onMutate (track, false); }
         else if (id == 9) { if (safe->onMutate) safe->onMutate (track, true); }
+        else if (id == 10) { if (safe->onLayers) safe->onLayers (track); }
         else if (id == 1) safe->startRename (track);
         else if (id == 2)
         {

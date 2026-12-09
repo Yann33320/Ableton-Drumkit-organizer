@@ -9,6 +9,7 @@ AppState::AppState (PreviewPlayer& p)
       scanner (dataFolder)
 {
     formats.registerBasicFormats();
+    Category::setCustomisation (settings.categoryNames, settings.categoryColours);
     classifier.loadFrom (dataFolder);
     journal = LibraryBuilder::loadJournal (dataFolder);
 
@@ -136,6 +137,80 @@ void AppState::setFavourite (const juce::String& path, bool on)
     else    settings.favourites.removeString (path);
     saveSettings();
     sendChangeMessage();
+}
+
+void AppState::setShortlisted (const juce::String& path, bool on)
+{
+    if (on) settings.shortlist.addIfNotAlreadyThere (path);
+    else    settings.shortlist.removeString (path);
+    saveSettings();
+    sendChangeMessage();
+}
+
+void AppState::clearShortlist()
+{
+    settings.shortlist.clear();
+    saveSettings();
+    sendChangeMessage();
+}
+
+void AppState::setDefaultZoom (float z)
+{
+    settings.defaultZoom = z;
+    saveSettings();
+}
+
+void AppState::setCategoryName (int category, const juce::String& name)
+{
+    if (! juce::isPositiveAndBelow (category, (int) Category::count))
+        return;
+    while (settings.categoryNames.size() < Category::count)
+        settings.categoryNames.add ({});
+    settings.categoryNames.set (category, name.trim().replace (":", " ").replace ("/", "-"));
+    Category::setCustomisation (settings.categoryNames, settings.categoryColours);
+    saveSettings();
+    classifier.loadFrom (dataFolder);       // un mot-clé « NouveauNom: … » peut désormais compter
+    updateSort();
+    sendChangeMessage();
+}
+
+void AppState::setCategoryColour (int category, juce::uint32 argb)
+{
+    if (! juce::isPositiveAndBelow (category, (int) Category::count))
+        return;
+    while (settings.categoryColours.size() < Category::count)
+        settings.categoryColours.add (0);
+    settings.categoryColours.set (category, (juce::int64) argb);
+    Category::setCustomisation (settings.categoryNames, settings.categoryColours);
+    saveSettings();
+    sendChangeMessage();
+}
+
+int AppState::createCategory (const juce::String& name)
+{
+    for (int c = Category::firstCustom; c < Category::count; ++c)
+        if (! Category::isUsed (c))
+        {
+            setCategoryName (c, name.trim().isNotEmpty() ? name : Category::key (c));
+            return c;
+        }
+    return -1;
+}
+
+void AppState::deleteCategory (int category)
+{
+    if (category < Category::firstCustom || category >= Category::count)
+        return;
+    const auto keyName = Category::key (category), shown = Category::name (category);
+    for (auto it = settings.categories.begin(); it != settings.categories.end();)
+    {
+        if (it->second == keyName || it->second == shown) it = settings.categories.erase (it);
+        else                                              ++it;
+    }
+    while (settings.categoryColours.size() < Category::count)
+        settings.categoryColours.add (0);
+    settings.categoryColours.set (category, 0);
+    setCategoryName (category, {});
 }
 
 void AppState::setLastSeenVersion (const juce::String& v)
@@ -493,7 +568,7 @@ void AppState::setCategory (const std::vector<int>& sounds, int category)
 
     for (auto i : sounds)
         if (juce::isPositiveAndBelow (i, (int) results->sounds.size()))
-            settings.categories[results->sounds[(size_t) i].path] = Category::name (category);
+            settings.categories[results->sounds[(size_t) i].path] = Category::key (category);
 
     saveSettings();
     sendChangeMessage();

@@ -61,6 +61,19 @@ public:
     void setFavourite (const juce::String& path, bool);
     void setLastSeenVersion (const juce::String&);
 
+    // 3.3.1 : présélection de la carte, zoom de la fenêtre par défaut.
+    bool isShortlisted (const juce::String& path) const            { return settings.shortlist.contains (path); }
+    void setShortlisted (const juce::String& path, bool);
+    void clearShortlist();
+    void setDefaultZoom (float);
+
+    // 3.3.1 : catégories renommées, recolorées, créées (8 places) ou supprimées (leurs sons
+    // repassent en « Non classé »).
+    void setCategoryName (int category, const juce::String& name);
+    void setCategoryColour (int category, juce::uint32 argb);       // 0 = couleur d'origine
+    int createCategory (const juce::String& name);                  // -1 si les 8 places sont prises
+    void deleteCategory (int category);
+
     // Décisions sur les groupes (rien n'est copié ni supprimé à ce stade)
     enum class Status { toCheck, keepOne, keepAll };
     Status statusOf (const dko::DuplicateGroup&) const;

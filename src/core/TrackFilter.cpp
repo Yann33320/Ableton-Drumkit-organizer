@@ -9,7 +9,7 @@ namespace
     constexpr float smoothSeconds = 0.006f;      // glissement de la fréquence, du drive, de la résonance
 
     // Drive maximal (gain d'entrée) de chaque circuit : chacun a sa propre courbe de saturation.
-    constexpr float maxDrive[numFilterTypes] = { 8.0f, 10.0f, 12.0f, 10.0f, 14.0f };
+    constexpr float maxDrive[numFilterTypes] = { 8.0f, 10.0f, 12.0f, 10.0f, 14.0f, 6.0f, 9.0f };
 
     inline float softClip (float x, float limit) noexcept   { return limit * std::tanh (x / limit); }
 }
@@ -28,6 +28,10 @@ void TrackFilter::prepare (double sampleRate, int block)
     oversampler.initProcessing ((size_t) maxBlock);
     dryL.allocate ((size_t) maxBlock, true);
     dryR.allocate ((size_t) maxBlock, true);
+    // Filtre en peigne : un retard jusqu'à 1/20 s (20 Hz), au double de la fréquence.
+    combSize = (int) std::ceil (rate * 2.0 / 20.0) + 8;
+    for (auto& c : ch)
+        c.comb.assign ((size_t) combSize, 0.0f);
     wetStep = 1.0f / (switchSeconds * (float) rate);
     reset();
 }
@@ -44,7 +48,12 @@ void TrackFilter::reset()
 void TrackFilter::clearStates() noexcept
 {
     for (auto& c : ch)
-        c = {};
+    {
+        c.s1 = c.s2 = c.last = 0.0f;
+        std::fill (std::begin (c.st), std::end (c.st), 0.0f);
+        std::fill (c.comb.begin(), c.comb.end(), 0.0f);
+        c.combPos = 0;
+    }
     coeffCounter = 0;
 }
 
@@ -64,6 +73,31 @@ float TrackFilter::runSample (Channel& c, float x) noexcept
 
     const auto lowpass = current.mode < 0;
     float y = 0.0f;
+
+    if (type == filterComb)
+    {
+        // Peigne : le son se mêle à lui-même retardé d'une période de la fréquence choisie.
+        // Côté passe-bas : réinjection positive (toutes les harmoniques) ; côté passe-haut : négative
+        // (son plus creux, une octave plus bas). La résonance règle la longueur de la résonance.
+        if (c.comb.empty())
+            return x;
+        const auto size = (int) c.comb.size();
+        const auto delay = juce::jlimit (2.0f, (float) (size - 3), combDelay);
+        auto readPos = (float) c.combPos - delay;
+        if (readPos < 0.0f)
+            readPos += (float) size;
+        const auto i0 = (int) readPos;
+        const auto frac = readPos - (float) i0;
+        const auto d0 = c.comb[(size_t) i0], d1 = c.comb[(size_t) ((i0 + 1) % size)];
+        const auto delayed = d0 + frac * (d1 - d0);
+        const auto fb = (0.35f + 0.6f * resonance) * (lowpass ? 1.0f : -1.0f);
+        const auto out = x + fb * delayed;
+        c.comb[(size_t) c.combPos] = softClip (out, 1.5f);
+        c.combPos = (c.combPos + 1) % size;
+        y = out * (1.0f - 0.45f * resonance);
+        c.last = y;
+        return y;
+    }
 
     if (type == filterSvf || type == filterMs2 || type == filterDfm)
     {
@@ -92,9 +126,10 @@ float TrackFilter::runSample (Channel& c, float x) noexcept
     }
     else
     {
-        // Échelle (ladder) : 4 étages (PRD) ou 3 étages à diodes, réinjection saturée.
-        const auto stages = type == filterPrd ? 4 : 3;
-        const auto k = resonance * (type == filterPrd ? 4.2f : 8.6f);
+        // Échelle (ladder) : 4 étages (PRD), 3 étages à diodes, ou 4 étages OTA (doux), réinjection saturée.
+        const auto ota = type == filterOta;
+        const auto stages = type == filterDiode ? 3 : 4;
+        const auto k = resonance * (type == filterPrd ? 4.2f : (ota ? 3.4f : 8.6f));
         const auto G = g / (1.0f + g);
         const auto keep = keepLow ? 1.0f : 0.0f;                       // garder le grave (et le niveau)
 
@@ -103,6 +138,8 @@ float TrackFilter::runSample (Channel& c, float x) noexcept
         {
             if (type == filterDiode && s > 0)
                 in = std::tanh (1.25f * in) * 0.8f + 0.03f * in * in;  // diodes : plus sale, asymétrique
+            else if (ota && s > 0)
+                in = std::tanh (0.7f * in) / 0.7f;                     // OTA : saturation légère à chaque étage
             const auto v = G * (in - c.st[s]);
             const auto lp = v + c.st[s];
             c.st[s] = lp + v;
@@ -143,6 +180,7 @@ void TrackFilter::process (float* left, float* right, int n, const Settings& s) 
         drive = s.drive;
         resonance = s.resonance;
         g = std::tan (juce::MathConstants<float>::pi * cutoff / fs2);
+        combDelay = fs2 / juce::jmax (20.0f, cutoff);
         first = false;
     }
     keepLow = s.keepLow;
@@ -168,6 +206,7 @@ void TrackFilter::process (float* left, float* right, int n, const Settings& s) 
                 drive += (s.drive - drive) * smooth;
                 resonance += (s.resonance - resonance) * smooth;
                 g = std::tan (juce::MathConstants<float>::pi * juce::jmin (cutoff, fs2 * 0.24f) / fs2);
+                combDelay = fs2 / juce::jmax (20.0f, cutoff);
             }
             a[i] = runSample (ch[0], a[i]);
             b[i] = runSample (ch[1], b[i]);

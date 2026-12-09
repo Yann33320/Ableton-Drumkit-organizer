@@ -84,6 +84,17 @@ Settings loadSettings (const juce::File& folder)
             s.favourites.addIfNotAlreadyThere (f.toString());
 
     s.lastSeenVersion = json.getProperty ("lastSeenVersion", {}).toString();
+
+    if (auto* list = json.getProperty ("categoryNames", {}).getArray())
+        for (auto& f : *list)
+            s.categoryNames.add (f.toString());
+    if (auto* list = json.getProperty ("categoryColours", {}).getArray())
+        for (auto& f : *list)
+            s.categoryColours.add ((juce::int64) f);
+    if (auto* list = json.getProperty ("shortlist", {}).getArray())
+        for (auto& f : *list)
+            s.shortlist.addIfNotAlreadyThere (f.toString());
+    s.defaultZoom = juce::jlimit (0.0f, 2.0f, (float) (double) json.getProperty ("defaultZoom", 0.0));
     return s;
 }
 
@@ -121,6 +132,15 @@ bool saveSettings (const juce::File& folder, const Settings& s)
         favourites.add (f);
     root->setProperty ("favourites", favourites);
     root->setProperty ("lastSeenVersion", s.lastSeenVersion);
+
+    juce::Array<juce::var> names, colours, shortlist;
+    for (auto& n : s.categoryNames)    names.add (n);
+    for (auto c : s.categoryColours)   colours.add (c);
+    for (auto& f : s.shortlist)        shortlist.add (f);
+    root->setProperty ("categoryNames", names);
+    root->setProperty ("categoryColours", colours);
+    root->setProperty ("shortlist", shortlist);
+    root->setProperty ("defaultZoom", s.defaultZoom);
 
     return writeAtomically (folder.getChildFile ("settings.json"), juce::JSON::toString (juce::var (root)));
 }

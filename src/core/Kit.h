@@ -14,7 +14,24 @@ struct Track
     int id = 0;                    // identifiant stable (ne change pas quand on réordonne)
     juce::String name;
     juce::String sample;           // chemin du son, vide = piste vide
-    int category = 11;             // catégorie du son (couleur), voir Category::Id
+    int category = 11;             // catégorie du son (couleur), voir Category::Id (catégories perso comprises)
+    static constexpr int maxCategory = 19;   // Category::count - 1
+
+    // 3.3.1 : sons empilés sur la piste (couches). Ils jouent en même temps que le son principal,
+    // avec l'enveloppe, le filtre et les effets de la piste, et chacun garde son volume, son
+    // panoramique, sa hauteur et son point de départ.
+    struct Layer
+    {
+        juce::String sample;
+        int category = 11;
+        float level = 60.0f / 66.0f;   // même échelle que Track::level (0 dB par défaut)
+        float pan = 0.0f;              // ajouté au pan de la piste
+        float pitch = 0.0f;            // demi-tons, ajoutés à la hauteur de la piste
+        float start = 0.0f;            // début du son (fraction de sa longueur), pour enlever un blanc
+        bool mute = false;
+    };
+    static constexpr int maxLayers = 3;
+    std::vector<Layer> layers;
 
     bool mute = false, solo = false;
     float level = 60.0f / 66.0f;   // 0..1, 0 dB par défaut (voir gainOf)
@@ -48,7 +65,7 @@ struct Track
     float drive = 0.0f;            // 0..1 : saturation avant le filtre (volume compensé)
     float resonance = 0.2f;        // 0..1
     bool keepLow = true;           // garder le grave quand la résonance monte (passe-bas)
-    int voices = 4;                // 1 = Mono (le coup précédent s'éteint en micro-fondu) .. 8
+    int voices = 1;                // 3.3.1 : 1 par défaut. 1 = Mono (le coup précédent s'éteint en micro-fondu) .. 8
 
     // Accentuation propre à la piste : une valeur 0..1 par case, dessinée ou partie d'une forme.
     std::vector<float> accent = std::vector<float> (64, 1.0f);   // Kit::maxSteps valeurs
@@ -96,7 +113,7 @@ struct Track
 };
 
 // Circuits du filtre de piste (pensés pour les drums).
-enum FilterType { filterSvf, filterMs2, filterDfm, filterPrd, filterDiode, numFilterTypes };
+enum FilterType { filterSvf, filterMs2, filterDfm, filterPrd, filterDiode, filterOta, filterComb, numFilterTypes };
 juce::String filterTypeName (int type);          // « SVF », « MS2 »…
 juce::String filterTypeDescription (int type);   // une phrase
 
@@ -115,7 +132,13 @@ struct Groove
 
 struct Pattern
 {
-    int length = 16;               // nombre de cases (doubles-croches)
+    int length = 16;               // nombre de cases
+    bool triplet = false;          // 3.3.1 : grille ternaire (3 cases par temps au lieu de 4)
+    int stepTicks() const          { return triplet ? 4 : 3; }   // durée d'une case en tics (12 par temps)
+
+    // Passage binaire ↔ ternaire : la longueur s'adapte (16 → 12, 32 → 24…) et chaque coup
+    // va sur la case la plus proche du même instant.
+    static int convertedLength (int length, bool toTriplet);
 };
 
 struct Kit
@@ -181,12 +204,22 @@ struct Kit
     void removePattern (int index);
     int indexOfTrack (int id) const;
 
-    // Lecture : une case absolue (depuis le début du morceau) → pattern et case dans le pattern.
-    struct Position { int chainIndex = 0, pattern = 0, step = 0; };
-    int totalSteps() const;                      // longueur d'un tour complet de l'ordre de lecture
-    Position locate (juce::int64 absoluteStep) const;
+    // Lecture : le temps est compté en tics (12 par temps : une double-croche = 3 tics,
+    // une case ternaire = 4 tics), ce qui permet de mêler patterns binaires et ternaires.
+    static constexpr int ticksPerBeat = 12;
+    struct Position
+    {
+        int chainIndex = 0, pattern = 0, step = 0;
+        int tickInStep = 0;                      // tics écoulés depuis le début de la case
+        int stepTicks = 3;                       // durée de la case
+    };
+    juce::int64 totalTicks() const;              // longueur d'un tour complet de l'ordre de lecture
+    Position locateTick (juce::int64 tick) const;
+    int totalSteps() const;                      // en doubles-croches (patterns binaires)
+    Position locate (juce::int64 absoluteStep) const   { return locateTick (absoluteStep * 3); }
     bool playsChain() const                      { return ! chain.empty() && ! soloPattern; }
-    int chainOffset() const;                     // cases avant chainStart dans l'ordre de lecture
+    juce::int64 chainOffsetTicks() const;        // tics avant chainStart dans l'ordre de lecture
+    void setTriplet (int pattern, bool on);      // grille ternaire ou binaire (longueur et coups adaptés)
     float accentAt (const Track&, int step) const;   // multiplicateur de vélocité (1 = sans effet)
 
     // Courbes d'accentuation de départ (modifiables ensuite à la main) : 0 plat, 1 sinus,
